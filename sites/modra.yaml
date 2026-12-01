@@ -1,0 +1,48 @@
+# Príklad: k. ú. Modra (okres Pezinok). Ukážka spracovania – nie je to odovzdaný projekt ani oficiálny obvod PPÚ.
+# Obvod nie je zo zadania: skript ho odvodí z hranice k. ú. (WFS ÚGKK) bez zastavaného územia (OSM) – krok obvod_ku.
+# Pre vlastné k. ú. skopíruj súbor sablona.yaml, nie tento.
+
+ku:
+  nazov: Modra
+  kod: "838039"            # kód k. ú. (INSPIRE CP, ÚGKK)
+  obec: Modra
+  okres: Pezinok
+  kraj: Bratislavský
+
+# obvod_shp: ../../moje_zadanie/obvod.shp   # hranica obvodu zo zadania (polygóny alebo línie); bez nej krok obvod_ku
+pracovny_priecinok: ../work/modra
+autor: príklad muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"
+# bpv_offset: 43.0         # bez hodnoty ho odhadne krok bpv z kót OSM
+
+ruses:
+  nazov: RÚSES okresu Pezinok
+  skratka: RÚSES Pezinok
+  # prvky: [RBc ..., RBk ...]   # doplniť z textu RÚSES – skript ich nepozná
+
+muses:
+  lesny_komplex:          # lesy Malých Karpát – v RÚSES regionálny / nadregionálny prvok (kód doplniť z RÚSES Pezinok)
+    kod: RBc MK
+    nazov: lesný komplex Malých Karpát (CHKO Malé Karpaty)
+    stav: prvok RÚSES Pezinok (regionálne / nadregionálne biocentrum) – existujúci, funkčný; kód a hranicu overiť v RÚSES
+
+vm1:
+  nazvy:
+    3: Sady, vinice a záhrady
+
+# PPV – pravidlá sa použijú v poradí, každé berie to, čo nezobrali predchádzajúce.
+# Jednotky orientačné pre úpätie Malých Karpát – overiť na Geobotanickej mape (Michalko et al. 1986).
+ppv:
+  - {kod: Al, nazov: Jelšové a vŕbovo-topoľové lesy pozdĺž tokov, farba: "#5b9bd5", pravidlo: niva, ig_rajony: [Fh],
+     dreviny: "jelša lepkavá, vŕba biela a krehká, jaseň štíhly"}
+  - {kod: Fs, nazov: Podhorské bukové lesy, farba: "#3f8f5a", pravidlo: nad, vyska: 450,
+     dreviny: "buk lesný, dub zimný, hrab, javor horský"}
+  - {kod: Q, nazov: Dubové xerotermofilné lesy (teplomilné dúbravy), farba: "#d9a84a", pravidlo: pod, vyska: 200,
+     dreviny: "dub plstnatý a zimný, cer, javor poľný, brekyňa; kry drieň, trnka, hloh"}
+  - {kod: C, nazov: Karpatské dubovo-hrabové lesy, farba: "#b9c95a", pravidlo: ostatne,
+     dreviny: "dub zimný, hrab obyčajný, lipa malolistá, javor poľný, čerešňa vtáčia; kry lieska, svíb, hloh"}
+
+kes:
+  stupne: {3: 2}           # sady a vinice – stupeň ekologickej stability 2 (tab. 4 metodiky)

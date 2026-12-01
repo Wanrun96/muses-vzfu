@@ -1,0 +1,74 @@
+# Šablóna nastavení územia. Skopíruj ako sites/<nazov>.yaml a vyplň aspoň časť "ku" a "obvod_shp".
+# Všetko ostatné je nepovinné: bez neho skript použije predvolené hodnoty a texty poznámok vygeneruje z údajov.
+
+ku:
+  nazov: Názov k. ú.         # presne ako v katastri (INSPIRE CP) – podľa neho sa hľadá na mapách
+  kod: "000000"              # kód k. ú.
+  obec: Názov obce
+  # kod_obce: "000000"
+  okres: Okres
+  kraj: Kraj                 # napr. Trenčiansky
+
+obvod_shp: ../../zadanie/obvod.shp   # hranica obvodu PPÚ zo zadania (cesta relatívne k tomuto súboru);
+                                     # vynechaj → obvod sa odvodí z hranice k. ú. bez intravilánu (krok obvod_ku)
+# pracovny_priecinok: ../work/<nazov>
+autor: Meno Priezvisko, krúžok      # do rohovej pečiatky máp
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"
+# bpv_offset: 43.0                  # elipsoidické výšky DMR − Bpv; bez hodnoty ho odhadne krok bpv z kót OSM
+
+# ruses:
+#   nazov: RÚSES okresu ... (SAŽP 20xx)
+#   skratka: RÚSES ...
+#   prvky: [RBk 5 ..., RBc ...]
+
+# navrhovana_cesta:                 # plánovaná cesta z OSM (highway=proposed), napr. rýchlostná cesta
+#   ref: R6
+#   nazov: rýchlostná cesta R6
+
+# muses:
+#   lesny_komplex:                  # najväčší lesný masív ako prvok RÚSES (inak je to MBc)
+#     kod: RBk 8
+#     nazov: lesný komplex ...
+#   toky:                           # hydrické biokoridory; bez tejto časti = všetky pomenované toky ≥ 500 m ako MBk
+#     - {nazov: Názov toku, kod: RBk 5, pol_sirka: 20, stav: "regionálny biokoridor hydrický – existujúci"}
+#     - {nazov: Iný potok, kod: MBk 1, pol_sirka: 15}
+#   mbc_nazvy: {MBc 1: Názov lokality}   # názvy overené na ZM SR (inak body OSM)
+
+# vm1:
+#   nazvy: {3: "Sady, vinice a záhrady"}
+
+# ppv:                              # jednotky PPV (predvolené: Al, Fc, Fs, C – karpatská pahorkatina)
+#   - {kod: Al, nazov: ..., farba: "#5b9bd5", pravidlo: niva, ig_rajony: [Fh, P], dreviny: "..."}
+#   - {kod: Fs, nazov: ..., farba: "#3f8f5a", pravidlo: nad, vyska: 550, dreviny: "..."}
+#   - {kod: C,  nazov: ..., farba: "#b9c95a", pravidlo: ostatne, dreviny: "..."}
+
+# kes:
+#   stupne: {1: 1, 2: 3, 5: 4}      # stupne ekologickej stability podľa kódu VM 1 (tab. 4 metodiky)
+#   ihlicnany: true                 # ihličnaté porasty z ortofota → S = 3
+#   ruses: {hodnota: 3.3, poznamka: "KES obce z RÚSES, iná metodika"}
+
+# vzfu:
+#   vvt_toky: [Názov]               # vodohospodársky významné toky (inak rieky z OSM)
+#   vvt_spravca: SVP, š. p., OZ ...
+#   drobne_toky: [Potok A, Potok B]
+#   cesty: {primary: cesta I/49, tertiary: "cesty III/1939, III/1940"}
+#   spravca_vuc: TSK
+#   vvn_osm_id: ["123456"]          # inak všetky OSM vedenia s napätím 110 kV
+#   hon_max_ha: 60
+#   hon_min_ha: 8
+#   ttp_podiel_svahy_12: 0.5
+#   ttp_podiel_zosuvy: 0.3
+
+# historia:                         # ručne odčítané z data/raw/img/hist_kontrola.png (šírka 1600 px)
+#   tok_px: [[x, y], ...]           # os hlavného toku na III. VM
+#   domy_px: [[x, y], ...]          # domy samôt / lazov
+
+# texty:                            # vlastné texty namiesto vygenerovaných ({...} = hodnoty z výpočtu)
+#   poznamky:
+#     B_UM-3a: ["Reliéf: {zmin} – {zmax} m n. m. Bpv (medián {zmed} m).", "..."]
+#   zdroje:
+#     B_UM-1: "..."
+#   legenda:
+#     zeleznica: Železničná trať ... – ...

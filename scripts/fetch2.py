@@ -1,0 +1,85 @@
+# DMR (WCS), cadastral zoning (WFS), OSM vectors, protected areas and peaks (Overpass)
+import os, sys, json, urllib.request, urllib.parse, time
+sys.path.insert(0, os.path.dirname(__file__))
+from fetch import get, RAW, X0, Y0, X1, Y1
+from site_cfg import DMR_EXT, cfg
+from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem as CRS, QgsProject, QgsRectangle, QgsApplication
+
+QgsApplication.setPrefixPath(os.path.join(os.environ.get("QGIS_ROOT") or cfg("qgis", r"C:\Program Files\QGIS 4.2.3"), "apps", "qgis"), True)
+app = QgsApplication([], False); app.initQgis()
+def tr(rect, dst):
+    t = QgsCoordinateTransform(CRS("EPSG:5514"), CRS(dst), QgsProject.instance())
+    return t.transformBoundingBox(rect)
+
+what = sys.argv[1:] or ["dmr", "kn", "osm", "prot", "ele"]
+
+if "dmr" in what:
+    out = os.path.join(RAW, "dmr.tif")
+    if not os.path.exists(out):
+        r = tr(QgsRectangle(DMR_EXT[0] - 200, DMR_EXT[1] - 200, DMR_EXT[2] + 200, DMR_EXT[3] + 200), "EPSG:3046")
+        # EPSG:3046 axis order N,E ; coverage axes named? use DescribeCoverage labels
+        dc = get("https://inspirews.skgeodesy.sk/geoserver/el/ows?service=WCS&version=2.0.1&request=DescribeCoverage&coverageId=el__EL.GridCoverage").decode()
+        import re
+        labels = re.search(r'axisLabels="([^"]+)"', dc).group(1).split()
+        print("axes", labels)
+        # r.xMinimum = Easting, r.yMinimum = Northing
+        ranges = {labels[0]: None, labels[1]: None}
+        # first axis label corresponds to Northing for 3046 (lowerCorner 5289631 = N)
+        q = [("service", "WCS"), ("version", "2.0.1"), ("request", "GetCoverage"),
+             ("coverageId", "el__EL.GridCoverage"), ("format", "image/tiff"),
+             ("subset", "E(%f,%f)" % (r.xMinimum(), r.xMaximum())),
+             ("subset", "N(%f,%f)" % (r.yMinimum(), r.yMaximum())), ("SCALEFACTOR", "0.5")]
+        url = "https://inspirews.skgeodesy.sk/geoserver/el/ows?" + urllib.parse.urlencode(q)
+        data = get(url, timeout=600)
+        open(out, "wb").write(data)
+        print("dmr bytes", len(data), data[:200] if len(data) < 2000 else "")
+
+if "kn" in what:
+    out = os.path.join(RAW, "katastre.geojson")
+    if not os.path.exists(out):
+        r = tr(QgsRectangle(X0 - 9000, Y0 - 9000, X1 + 9000, Y1 + 9000), "EPSG:4326")
+        q = {"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": "cp:CP.CadastralZoning",
+             "outputFormat": "application/json", "srsName": "EPSG:5514",
+             "bbox": "%f,%f,%f,%f,EPSG:4326" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())}
+        data = get("https://inspirews.skgeodesy.sk/geoserver/cp/ows?" + urllib.parse.urlencode(q), timeout=600)
+        open(out, "wb").write(data); print("kn bytes", len(data), data[:300])
+
+if "osm" in what:
+    out = os.path.join(RAW, "osm.json")
+    if not os.path.exists(out):
+        r = tr(QgsRectangle(X0 - 9000, Y0 - 9000, X1 + 9000, Y1 + 9000), "EPSG:4326")
+        bb = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
+        ql = f"""[out:json][timeout:300];
+(
+ way["highway"]({bb});
+ way["waterway"]({bb}); relation["waterway"]({bb});
+ way["natural"~"water|wood|scrub|tree_row|wetland|grassland"]({bb});
+ relation["natural"~"water|wood|wetland"]({bb});
+ way["landuse"]({bb}); relation["landuse"]({bb});
+ way["building"]({bb});
+ way["railway"]({bb});
+ way["power"="line"]({bb});
+ way["man_made"="pipeline"]({bb});
+ node["natural"="tree"]({bb});
+ node["place"]({bb});
+ way["leisure"]({bb});
+ way["amenity"="grave_yard"]({bb});
+);
+out geom;"""
+        data = get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode(), timeout=600)
+        open(out, "wb").write(data); print("osm bytes", len(data))
+
+def overpass(name, body, buf=9000):
+    out = os.path.join(RAW, name + ".json")
+    if os.path.exists(out): return
+    r = tr(QgsRectangle(X0 - buf, Y0 - buf, X1 + buf, Y1 + buf), "EPSG:4326")
+    bb = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
+    ql = "[out:json][timeout:300];\n(\n%s\n);\nout geom;" % body.replace("{bb}", bb)
+    data = get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode(), timeout=600)
+    open(out, "wb").write(data); print(name, "bytes", len(data))
+
+if "prot" in what:   # protected areas and NATURA 2000 (fallback when the ŠOP SR services are not reachable)
+    overpass("osm_protected", ' way["boundary"="protected_area"]({bb}); relation["boundary"="protected_area"]({bb});\n'
+                              ' way["leisure"="nature_reserve"]({bb}); relation["leisure"="nature_reserve"]({bb});', 6000)
+if "ele" in what:    # peaks with elevation – used to estimate the ellipsoidal -> Bpv offset of the DMR (step bpv)
+    overpass("osm_ele", ' node["natural"="peak"]["ele"]({bb});', 3000)
