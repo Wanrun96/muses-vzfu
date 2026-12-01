@@ -1,0 +1,74 @@
+# Area configuration template. Copy to sites/<name>.yaml and fill in ku and obvod_shp.
+# Other settings are optional; map notes are generated from the data by default.
+
+ku:
+  nazov: Cadastral area name   # exact cadastral name from INSPIRE CP, used in maps
+  kod: "000000"               # cadastral area code
+  obec: Municipality
+  # kod_obce: "000000"
+  okres: District
+  kraj: Region
+
+obvod_shp: ../../zadanie/obvod.shp   # project boundary, relative to this file; polygons or lines
+                                    # omit to derive an approximate boundary without built-up areas
+# pracovny_priecinok: ../work/<name>
+autor: Full name, group             # map information block
+datum: 12/2026
+datum_text: December 2026
+rok: "2026"
+# bpv_offset: 43.0                  # ellipsoidal DMR height minus Bpv; otherwise estimated from OSM peaks
+
+# ruses:
+#   nazov: RÚSES okresu ... (SAŽP 20xx)
+#   skratka: RÚSES ...
+#   prvky: [RBk 5 ..., RBc ...]
+
+# navrhovana_cesta:                 # planned OSM road (highway=proposed)
+#   ref: R6
+#   nazov: rýchlostná cesta R6
+
+# muses:
+#   lesny_komplex:                  # largest forest complex as a RÚSES element; otherwise an MBc
+#     kod: RBk 8
+#     nazov: Forest complex ...
+#   toky:                           # hydric corridors; default: named streams at least 500 m long
+#     - {nazov: Stream name, kod: RBk 5, pol_sirka: 20, stav: "regional hydric corridor, existing"}
+#     - {nazov: Another stream, kod: MBk 1, pol_sirka: 15}
+#   mbc_nazvy: {MBc 1: Locality name}   # names verified on ZM SR; otherwise OSM place names
+
+# vm1:
+#   nazvy: {3: "Sady, vinice a záhrady"}
+
+# ppv:                              # potential natural vegetation; defaults: Al, Fc, Fs, C
+#   - {kod: Al, nazov: ..., farba: "#5b9bd5", pravidlo: niva, ig_rajony: [Fh, P], dreviny: "..."}
+#   - {kod: Fs, nazov: ..., farba: "#3f8f5a", pravidlo: nad, vyska: 550, dreviny: "..."}
+#   - {kod: C,  nazov: ..., farba: "#b9c95a", pravidlo: ostatne, dreviny: "..."}
+
+# kes:
+#   stupne: {1: 1, 2: 3, 5: 4}      # ecological stability degrees by VM 1 code, methodology table 4
+#   ihlicnany: true                 # conifer stands detected on orthophotos use S = 3
+#   ruses: {hodnota: 3.3, poznamka: "Municipal KES from RÚSES; a different method"}
+
+# vzfu:
+#   vvt_toky: [Stream name]         # water-management-significant streams; default: OSM rivers
+#   vvt_spravca: SVP, š. p., OZ ...
+#   drobne_toky: [Stream A, Stream B]
+#   cesty: {primary: cesta I/49, tertiary: "cesty III/1939, III/1940"}
+#   spravca_vuc: TSK
+#   vvn_osm_id: ["123456"]          # default: all OSM power lines with voltage 110000
+#   hon_max_ha: 60
+#   hon_min_ha: 8
+#   ttp_podiel_svahy_12: 0.5
+#   ttp_podiel_zosuvy: 0.3
+
+# historia:                         # coordinates read from the 1600 px hist_kontrola.png preview
+#   tok_px: [[x, y], ...]           # main stream centreline on the Third Military Survey
+#   domy_px: [[x, y], ...]          # houses or scattered settlements
+
+# texty:                            # custom map text; {...} inserts calculated values
+#   poznamky:
+#     B_UM-3a: ["Elevation: {zmin} to {zmax} m Bpv (median {zmed} m).", "..."]
+#   zdroje:
+#     B_UM-1: "..."
+#   legenda:
+#     zeleznica: Railway line ...

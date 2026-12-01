@@ -13,6 +13,8 @@ import argparse, os, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 SCR = os.path.join(REPO, "scripts")
+sys.path.insert(0, SCR)
+from cli_i18n import LANGUAGES, EN_DESCRIPTION, EN_STEPS, cli_text
 
 # (krok, popis, [skripty]) – poradie je dôležité
 STEPS = [
@@ -35,7 +37,7 @@ def qgis_root():
     return os.environ.get("QGIS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
 
 
-def run_script(script, env, log):
+def run_script(script, env, log, language="sk"):
     if script.startswith("@grass "):
         grass = os.path.join(qgis_root(), "bin", "grass85.bat")
         if not os.path.exists(grass):
@@ -43,7 +45,7 @@ def run_script(script, env, log):
             g = sorted(glob.glob(os.path.join(qgis_root(), "bin", "grass*.bat")))
             grass = g[0] if g else None
         if not grass:
-            print("  !! GRASS nenájdený – LS faktor vypočítaj ručne (scripts/ls_grass.py)"); return 1
+            print(cli_text("grass_missing", language)); return 1
         cmd = [grass, "--tmp-project", "EPSG:5514", "--exec", "python", os.path.join(SCR, script.split()[1])]
     else:
         cmd = [sys.executable, os.path.join(SCR, script)]
@@ -52,37 +54,43 @@ def run_script(script, env, log):
         lf.write("\n===== %s  %s\n" % (time.strftime("%H:%M:%S"), " ".join(cmd)))
         lf.flush()
         p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT, shell=script.startswith("@grass"))
-    print("  %-18s %s  (%.0f s)" % (script.replace("@grass ", ""), "OK" if p.returncode == 0 else "CHYBA %d" % p.returncode, time.time() - t0))
+    print("  %-18s %s  (%.0f s)" % (script.replace("@grass ", ""), "OK" if p.returncode == 0 else cli_text("error_status", language, code=p.returncode), time.time() - t0))
     return p.returncode
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--site", help="názov súboru v sites/ (bez .yaml) alebo cesta k nemu")
-    ap.add_argument("--steps", nargs="+", choices=NAMES, help="len tieto kroky")
-    ap.add_argument("--from", dest="start", choices=NAMES, help="od tohto kroku po koniec")
-    ap.add_argument("--list", action="store_true", help="vypíše kroky")
-    a = ap.parse_args()
+def main(argv=None, language="sk"):
+    argv = sys.argv[1:] if argv is None else argv
+    probe = argparse.ArgumentParser(add_help=False)
+    probe.add_argument("--lang", choices=LANGUAGES, default=language)
+    language = probe.parse_known_args(argv)[0].lang
+    ap = argparse.ArgumentParser(description=EN_DESCRIPTION if language == "en" else __doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--lang", choices=LANGUAGES, default=language, help=cli_text("language_help", language))
+    ap.add_argument("--site", help=cli_text("site_help", language))
+    ap.add_argument("--steps", nargs="+", choices=NAMES, help=cli_text("steps_help", language))
+    ap.add_argument("--from", dest="start", choices=NAMES, help=cli_text("from_help", language))
+    ap.add_argument("--list", action="store_true", help=cli_text("list_help", language))
+    a = ap.parse_args(argv)
     if a.list or not a.site:
-        for n, d, s in STEPS: print("%-10s %s  [%s]" % (n, d, ", ".join(x.replace("@grass ", "") for x in s)))
+        for n, d, s in STEPS: print("%-10s %s  [%s]" % (n, EN_STEPS[n] if language == "en" else d, ", ".join(x.replace("@grass ", "") for x in s)))
         return
-    env = dict(os.environ, KP_SITE=a.site, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", QGIS_ROOT=qgis_root())
-    sys.path.insert(0, SCR); os.environ["KP_SITE"] = a.site
+    env = dict(os.environ, KP_SITE=a.site, KP_LANG=language, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", QGIS_ROOT=qgis_root())
+    os.environ["KP_SITE"] = a.site
+    os.environ["KP_LANG"] = language
     import site_cfg
-    steps = a.steps or (NAMES[NAMES.index(a.start):] if a.start else NAMES)
+    steps = list(a.steps or (NAMES[NAMES.index(a.start):] if a.start else NAMES))
     if site_cfg.cfg("obvod_shp") and "obvod_ku" in steps and not a.steps: steps.remove("obvod_ku")
     logd = os.path.join(site_cfg.ROOT, "log"); os.makedirs(logd, exist_ok=True)
     log = os.path.join(logd, time.strftime("run_%Y%m%d_%H%M%S.log"))
-    print("Územie: %s (%s), pracovný priečinok: %s\nLog: %s" % (site_cfg.KU["nazov"], site_cfg.KU["kod"], site_cfg.ROOT, log))
+    print(cli_text("site_status", language, name=site_cfg.KU["nazov"], code=site_cfg.KU["kod"], root=site_cfg.ROOT, log=log))
     failed = []
     for n, d, scripts in STEPS:
         if n not in steps: continue
-        print("[%s] %s" % (n, d))
+        print("[%s] %s" % (n, EN_STEPS[n] if language == "en" else d))
         for s in scripts:
-            if run_script(s, env, log) != 0:
+            if run_script(s, env, log, language=language) != 0:
                 failed.append(s)
-                if n in ("obvod_ku", "obvod", "priprava"): print("Krok je nutný pre ďalšie – končím. Pozri log."); sys.exit(1)
-    print("Hotovo." if not failed else "Hotovo s chybami: %s – pozri log." % ", ".join(failed))
+                if n in ("obvod_ku", "obvod", "priprava"): print(cli_text("required_step_failed", language)); sys.exit(1)
+    print(cli_text("done", language) if not failed else cli_text("done_with_errors", language, scripts=", ".join(failed)))
     sys.exit(1 if failed else 0)
 
 

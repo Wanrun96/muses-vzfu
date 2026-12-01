@@ -1,4 +1,9 @@
 # Automatizované spracovanie MÚSES a VZFU v QGIS – ukážka pre k. ú. Modra
+
+English summary. Automated processing of MÚSES (local territorial system of ecological stability) and VZFU (general principles of functional land arrangement) for land consolidation projects in Slovakia. Python scripts for QGIS download public data (ÚGKK, VÚPOP, ŠGÚDŠ, LPIS, OpenStreetMap) and produce 39 A3 map sheets, spatial layers and balance tables for any cadastral area in about an hour. The example covers the cadastral area of Modra. Outputs are a working draft that requires field survey and expert review.
+
+Slovenčina | [English](README.en.md)
+
 Repozitár `muses-vzfu` obsahuje skripty v prostredí QGIS na prípravu podkladov k zadaniu z krajinného plánovania. Ukážkové spracovanie sa vzťahuje na katastrálne územie Modra v okrese Pezinok. Nastavenia v súboroch YAML umožňujú použiť postup aj pre ďalšie katastrálne územia na Slovensku.
 
 Spracovanie zahŕňa miestny územný systém ekologickej stability (MÚSES) a všeobecné zásady funkčného usporiadania územia (VZFU) v obvode projektu pozemkových úprav. Pre MÚSES sa zostavujú účelové mapy B_UM-1 až B_UM-7, výsledné mapy VM 1 až VM 3, výpočet koeficientu ekologickej stability (KES) a evidenčné listy prvkov. Časť VZFU zahŕňa prieskumy a rozbory, návrh poľných ciest, vymedzenie honov a ich funkčného využitia, spoločné a verejné zariadenia a bilančné tabuľky.
@@ -53,6 +58,8 @@ Ukážkové spracovanie Modry sa spúšťa z priečinka repozitára príkazom:
 ```
 run.bat --site modra
 ```
+
+Anglické rozhranie sa spúšťa príkazom `run_en.bat --site modra` alebo voľbou `run.bat --lang en --site modra`. Zahŕňa anglickú pomoc, opisy krokov, stavové hlásenia a základné chyby konfigurácie. Oba spôsoby používajú spoločné výpočtové skripty. Názvy vrstiev, hlavičky tabuliek a texty mapových listov zostávajú v slovenčine. Anglický návod a šablóna nastavení sú v [README.en.md](README.en.md) a [sites/sablona.en.yaml](sites/sablona.en.yaml).
 
 Pre ďalšie územie sa vytvorí samostatný konfiguračný súbor:
 
@@ -156,8 +163,10 @@ Opätovné spustenie kroku `muses` prepíše aj ručne upravené návrhové vrst
 ## Štruktúra repozitára
 
 ```
-run.py, run.bat        spustenie
-sites/                 nastavenia území (sablona.yaml, modra.yaml)
+run.py, run.bat        slovenské rozhranie spustenia; --lang en prepína na angličtinu
+run_en.py, run_en.bat  anglické rozhranie spustenia
+README.en.md          anglická dokumentácia
+sites/                 nastavenia území (sablona.yaml, sablona.en.yaml, modra.yaml)
 scripts/               jednotlivé kroky (dajú sa spúšťať aj samostatne s premennou KP_SITE)
 tools/                 pomocné skripty (referenčný obrázok s mriežkou na ručnú digitalizáciu)
 docs/img/              náhľady príkladu
@@ -170,3 +179,5 @@ work/                  pracovné priečinky (údaje a výstupy, nie sú v gite)
 ÚGKK SR poskytuje podklady ZBGIS, INSPIRE CP a EL vrátane DMR 5.0, III. vojenského mapovania, ZM SR a ortofotomozaiky. Údaje BPEJ, veternej erózie a LPIS pochádzajú z NPPC–VÚPOP. Geologická mapa SR v mierke 1 : 50 000, IG a HG rajonizácia a podklady Atlasu krajiny SR pochádzajú zo ŠGÚDŠ. Údaje OpenStreetMap sú použité s uvedením © prispievatelia OpenStreetMap, licencia ODbL. Zdroje sú uvedené aj v rohovej pečiatke každého mapového listu a pri ďalšom použití máp sa zachovávajú.
 
 Výpočet KES vychádza z metodiky Reháčkovej, T. a Pauditšovej, E. (2007): stupne ekologickej stability podľa tabuľky č. 4 a hodnotiaca stupnica KES podľa tabuľky č. 5.
+
+© 2026 Anton Rakhno. Všetky práva vyhradené.

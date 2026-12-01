@@ -2,6 +2,7 @@
 # Modul nepotrebuje QGIS – používajú ho aj sťahovacie skripty a skripty len s GDAL/numpy.
 import os, sys, math
 import yaml
+from cli_i18n import cli_text
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -10,13 +11,13 @@ def _find(name):
     for p in (name, os.path.join(REPO, "sites", name), os.path.join(REPO, "sites", name + ".yaml")):
         if os.path.isfile(p):
             return os.path.abspath(p)
-    raise SystemExit("Nenašiel som nastavenia územia '%s' (hľadám v sites/)." % name)
+    raise SystemExit(cli_text("site_not_found", name=name))
 
 
 def _load():
     name = os.environ.get("KP_SITE")
     if not name:
-        raise SystemExit("Nie je zvolené územie. Spusti: python-qgis run.py --site <nazov>  (alebo nastav KP_SITE).")
+        raise SystemExit(cli_text("site_required"))
     path = _find(name)
     cfg = yaml.safe_load(open(path, encoding="utf8")) or {}
     base = os.path.dirname(path)
@@ -62,7 +63,7 @@ def _obvod_extent():
         return None          # not built yet (step 'obvod_ku')
     ds = ogr.Open(SRC_OBVOD)
     if ds is None:
-        raise SystemExit("Neviem otvoriť hranicu obvodu: " + SRC_OBVOD)
+        raise SystemExit(cli_text("boundary_unreadable", path=SRC_OBVOD))
     x0, x1, y0, y1 = ds.GetLayer(0).GetExtent()
     ds = None
     return math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1)
@@ -112,7 +113,7 @@ def bpv_offset():
     p = os.path.join(ROOT, "data", "bpv_offset.txt")
     if os.path.exists(p):
         return float(open(p).read().split()[0])
-    raise SystemExit("Chýba bpv_offset: spusti krok 'bpv' (run.py --steps bpv) alebo ho zadaj v sites/*.yaml")
+    raise SystemExit(cli_text("bpv_missing"))
 
 
 # Predvolené jednotky PPV pre karpatskú pahorkatinu; upravujú sa položkou ppv v sites/*.yaml.
