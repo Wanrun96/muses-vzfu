@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Step bpv: offset between the ellipsoidal heights of DMR 5.0 (ETRS89, INSPIRE WCS) and Bpv, estimated from OSM peaks with "ele":
 # median of (DMR - ele) at peaks inside the DMR. Writes data/bpv_offset.txt (used when sites/*.yaml has no bpv_offset).
 # Typical values in Slovakia 40 – 46 m; check the result on a few elevation points of ZM SR.

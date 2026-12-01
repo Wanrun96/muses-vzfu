@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Step obvod_ku: when the assignment gives no shp of the obvod PPÚ, build an approximate one:
 #   k. ú. boundary (INSPIRE CP WFS of ÚGKK, by the k. ú. code) minus the built-up area (OSM landuse residential, commercial,
 #   industrial, retail ...; closed by 30 m, parts >= 2 ha). Result: <work>/data/obvod_z_ku.gpkg (polygons with holes).

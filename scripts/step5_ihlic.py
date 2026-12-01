@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Step 5: conifer stands inside forests from the orthophoto (orto.jpg, 2 m/px): dark, bluish-green, fine texture
 # shadow check: share of detected cells on N-facing slopes vs. all forest – if conifers were only shadows, they would be
 # concentrated on N slopes. Output: data/raster/ihlic_mask.tif, layer `les_ihlicnate` (cells 20 m), area per MBc / RBk.

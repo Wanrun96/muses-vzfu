@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Chránené územia a zlúčenie plôch VM 1 podľa kategórií využitia.
 from common import *
 obv = next(gpkg_layer("obvod").getFeatures()).geometry()

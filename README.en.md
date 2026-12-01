@@ -181,4 +181,10 @@ work/                 local inputs and outputs, excluded from Git
 
 KES follows Reháčková, T. and Pauditšová, E. (2007): ecological stability degrees from table 4 and the KES assessment scale from table 5.
 
-© 2026 Anton Rakhno. All rights reserved.
+## License
+
+The source code and configuration files are licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Distributed modified versions must retain this license and provide the corresponding source code to recipients. The software is provided without warranty, as set out in the license.
+
+Input geodata, basemaps and their use in map outputs remain subject to the original providers' terms. Source attributions and applicable data licenses, including ODbL for OpenStreetMap, must be retained when maps are reused.
+
+© 2026 Anton Rakhno.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Rasterize individual ZBGIS WMS layers (transparent PNG) -> mask GeoTIFF -> polygons
 import os, sys, urllib.parse, io
 import numpy as np

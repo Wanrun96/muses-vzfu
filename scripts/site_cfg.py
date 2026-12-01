@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Nastavenia katastrálneho územia (sites/<nazov>.yaml) a cesty k pracovnému priečinku.
 # Modul nepotrebuje QGIS – používajú ho aj sťahovacie skripty a skripty len s GDAL/numpy.
 import os, sys, math

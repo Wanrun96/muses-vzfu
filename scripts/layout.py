@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Common A3 layout template for all MÚSES and VZFU maps
 from common import *
 from qgis.PyQt.QtGui import QColor, QFont

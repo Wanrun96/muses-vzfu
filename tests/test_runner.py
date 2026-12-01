@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 """Launcher checks that do not require QGIS or downloaded data."""
 import contextlib
 import io

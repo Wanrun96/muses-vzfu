@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # LS factor (USLE) and slope length from DMR 10 m – GRASS r.watershed.
 # Runs inside GRASS (run.py step "ls"):  grass85.bat --tmp-project EPSG:5514 --exec python scripts/ls_grass.py
 import os, sys

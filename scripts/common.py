@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # QGIS bez grafického rozhrania + nastavenia územia. Skripty pipeline robia `from common import *`.
 import os, sys
 from site_cfg import *          # SITE, cfg(), ROOT, RAW, RAST, GPKG, OUT, TAB, SRC_OBVOD, EXT, BBOX, DMR_EXT, text(), fnum()

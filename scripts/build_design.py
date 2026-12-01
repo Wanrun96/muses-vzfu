@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # MÚSES: derived layers – el. lines, proposed road (e.g. R6), PPV, VM 3 MÚSES proposal
 # designed for hilly territory with water erosion on arable slopes (contour strips); wind erosion (windbreaks) is not designed
 import csv, math, json

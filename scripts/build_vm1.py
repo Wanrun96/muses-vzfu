@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # VM1 – current land use (SKŠ) built from ZBGIS WMS masks + LPIS + OSM, raster 1 m -> polygons
 import os, sys, csv
 import numpy as np

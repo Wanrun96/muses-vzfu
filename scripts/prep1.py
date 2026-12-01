@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Import vstupných vrstiev GeoJSON a údajov OSM do GeoPackage.
 import json
 from common import *

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Area configuration template. Copy to sites/<name>.yaml and fill in ku and obvod_shp.
 # Other settings are optional; map notes are generated from the data by default.
 

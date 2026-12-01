@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # KES podľa Reháčkovej a Pauditšovej (2007): súčasný stav z VM 1, návrh z vrstiev MÚSES, raster 2 m.
 import csv, json, collections
 import numpy as np

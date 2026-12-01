@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Referenčný obrázok na ručnú digitalizáciu: WMS + obvod + mriežka 250/500 m s popisom súradníc.
 #   set KP_SITE=modra & python-qgis tools/render_ref.py hm3 x0 y0 x1 y1 [px] [vrstvy z gpkg ...]
 import os, sys

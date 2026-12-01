@@ -180,4 +180,10 @@ work/                  pracovné priečinky (údaje a výstupy, nie sú v gite)
 
 Výpočet KES vychádza z metodiky Reháčkovej, T. a Pauditšovej, E. (2007): stupne ekologickej stability podľa tabuľky č. 4 a hodnotiaca stupnica KES podľa tabuľky č. 5.
 
-© 2026 Anton Rakhno. Všetky práva vyhradené.
+## Licencia
+
+Zdrojový kód a konfiguračné súbory projektu sú dostupné pod licenciou [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Pri šírení upravených verzií sa zachováva táto licencia a príjemcom sa poskytuje príslušný zdrojový kód. Softvér sa poskytuje bez záruky v rozsahu uvedenom v licencii.
+
+Vstupné geodáta, mapové podklady a ich použitie v mapových výstupoch podliehajú podmienkam pôvodných poskytovateľov. Pri ďalšom použití máp sa zachovávajú uvedené zdroje a príslušné licencie údajov vrátane ODbL pre OpenStreetMap.
+
+© 2026 Anton Rakhno.

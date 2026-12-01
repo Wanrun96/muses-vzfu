@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Step 0: obvod PPÚ from the assignment shp, excluded areas (enclaves, intravilán), separate parts, tab. 1 numbers.
 # The shp may contain polygons (holes = excluded areas) or boundary lines (polygonized first).
 import csv

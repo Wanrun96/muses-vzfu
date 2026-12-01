@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # B_UM-7: semi-automatic vectorisation of the III. military survey (hm3.jpg, 2 m/px, bbox of getimg.py)
 # map signs are detected as connected components of dark pixels:
 #   open circle (Laubwald)            -> les        (round ring, w ~ h ~ 10 - 20 px, large hole)

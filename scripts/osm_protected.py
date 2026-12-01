@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Chránené územia z OSM do wms-ps_ProtectedSite.geojson v S-JTSK.
 import json
 from common import *

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # DMR (WCS), cadastral zoning (WFS), OSM vectors, protected areas and peaks (Overpass)
 import os, sys, json, urllib.request, urllib.parse, time
 sys.path.insert(0, os.path.dirname(__file__))

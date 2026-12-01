@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Derived layers and tables for VZFU (Všeobecné zásady funkčného usporiadania územia)
 import csv, math, time
 T0 = time.time()

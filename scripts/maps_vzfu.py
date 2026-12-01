@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # VZFU – maps of part A (prieskumy a rozbory) and part C (návrh); notes as in maps_all.py (generated or from sites/*.yaml)
 import sys, csv, math
 import maps_all as M

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Šablóna nastavení územia. Skopíruj ako sites/<nazov>.yaml a vyplň aspoň časť "ku" a "obvod_shp".
 # Všetko ostatné je nepovinné: bez neho skript použije predvolené hodnoty a texty poznámok vygeneruje z údajov.
 

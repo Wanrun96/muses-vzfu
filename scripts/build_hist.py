@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # B_UM-7: historické využitie krajiny v období 1876 až 1884 podľa III. vojenského mapovania.
 # Vstup: hist_trieda.tif s bunkou 10 m; ručne odčítané toky a sídla v historia.tok_px a historia.domy_px.
 # Plochy bez rozpoznaných značiek sa zaraďujú do ornej pôdy.

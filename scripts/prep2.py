@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # DMR derivatives: DMR 2 m / 10 m, hillshade, slope, aspect classes; LS factor via GRASS (see run.py, step "ls")
 import numpy as np
 from osgeo import gdal

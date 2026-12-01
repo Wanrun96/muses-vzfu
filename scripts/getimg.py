@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Download WMS preview images of the obvod for interpretation
 import sys, os, urllib.parse
 sys.path.insert(0, os.path.dirname(__file__))

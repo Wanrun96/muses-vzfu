@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # Evidenčné listy prvkov MÚSES z prekrytia VM 1, BPEJ, TPK, PPV a geológie: tabulky/ev.json, el.txt.
 import csv, json, collections
 from common import *

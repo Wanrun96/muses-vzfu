@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 # All 13 maps of MÚSES (B_UM-1 – B_UM-7, VM 1 – VM 3).
 # Notes and legend labels: generated from the data; a site may replace them in sites/*.yaml
 #   texty.poznamky.<sheet>: [lines with {placeholders}], texty.zdroje.<sheet>: "...", texty.legenda.<key>: "..."
