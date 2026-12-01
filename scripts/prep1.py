@@ -1,10 +1,8 @@
-# obvod polygon, import raw geojson, OSM -> layers
+# Import vstupných vrstiev GeoJSON a údajov OSM do GeoPackage.
 import json
 from common import *
 
-# 1. obvod: built by step0_obvod.py (assignment shp is already polygons)
-
-# 2. raw geojsons (layers with 0 features in the obvod, e.g. hg50_vrchny in Dohňany, are skipped)
+# Prázdne alebo chýbajúce vstupné vrstvy sa vynechávajú.
 for n in ["bpej", "veterna_erozia", "lpis", "geologia50", "geologia50_linie", "igr50", "hg50_vrchny", "kvarter", "hgr", "ig_rajon_atlas"]:
     p = os.path.join(RAW, n + ".geojson")
     if not os.path.exists(p) or not json.load(open(p, encoding="utf8")).get("features"):

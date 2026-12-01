@@ -50,7 +50,7 @@ rows = [["ukazovateľ", "hodnota"],
         ["rozsah X (S-JTSK)", "%.0f – %.0f" % (net.boundingBox().xMinimum(), net.boundingBox().xMaximum())],
         ["rozsah Y (S-JTSK)", "%.0f – %.0f" % (net.boundingBox().yMinimum(), net.boundingBox().yMaximum())],
         ["centroid", "%.0f; %.0f" % (c.x(), c.y())]]
-if not sep: rows.pop(4)       # same table as before for an obvod without separate parts
+if not sep: rows.pop(4)
 w = csv.writer(open(os.path.join(TAB, "obvod_vymery.csv"), "w", encoding="utf-8-sig", newline=""), delimiter=";")
 w.writerows(rows)
 for r in rows: print(*r, sep=" | ")

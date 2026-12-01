@@ -1,34 +1,27 @@
-# muses-vzfu – MÚSES a VZFU pre pozemkové úpravy v QGIS
+# MÚSES a VZFU pre katastrálne územie Modra
 
-Skripty, ktoré pre jedno katastrálne územie na Slovensku pripravia podklady k zadaniu z **krajinného plánovania**:
+Repozitár `muses-vzfu` obsahuje skripty v prostredí QGIS na prípravu podkladov k zadaniu z krajinného plánovania. Ukážkové spracovanie sa vzťahuje na katastrálne územie Modra v okrese Pezinok. Nastavenia v súboroch YAML umožňujú použiť postup aj pre ďalšie katastrálne územia na Slovensku.
 
-- **MÚSES** – miestny územný systém ekologickej stability: účelové mapy B_UM-1 až B_UM-7, výsledné mapy VM 1 – VM 3,
-  koeficient ekologickej stability (KES), evidenčné listy prvkov;
-- **VZFU** – všeobecné zásady funkčného usporiadania územia v obvode projektu pozemkových úprav: mapy časti A (prieskumy
-  a rozbory) a C (návrh), návrh poľných ciest, nové hony a ich funkcia, spoločné a verejné zariadenia, bilancie.
+Spracovanie zahŕňa miestny územný systém ekologickej stability (MÚSES) a všeobecné zásady funkčného usporiadania územia (VZFU) v obvode projektu pozemkových úprav. Pre MÚSES sa zostavujú účelové mapy B_UM-1 až B_UM-7, výsledné mapy VM 1 až VM 3, výpočet koeficientu ekologickej stability (KES) a evidenčné listy prvkov. Časť VZFU zahŕňa prieskumy a rozbory, návrh poľných ciest, vymedzenie honov a ich funkčného využitia, spoločné a verejné zariadenia a bilančné tabuľky.
 
-Všetko sa robí z verejných údajov (ÚGKK, VÚPOP, ŠGÚDŠ, LPIS, OpenStreetMap). Na začiatku stačí kód katastrálneho územia
-a hranica obvodu. Výsledok je **39 mapových listov A3** (PDF + PNG náhľad) a tabuľky v CSV.
+Postup vychádza z verejne dostupných údajov ÚGKK SR, NPPC–VÚPOP, ŠGÚDŠ, LPIS a OpenStreetMap. Základnými vstupmi sú kód katastrálneho územia a hranica obvodu. Výstup tvorí 39 mapových listov vo formáte A3 v súboroch PDF s náhľadmi PNG, priestorové vrstvy a tabuľky CSV.
 
-> **Dôležité:** výsledok je pracovný návrh, nie hotové zadanie. Skript urobí to, čo sa dá vypočítať z údajov
-> (výmery, prekrytia, sklon, erózia, bilancie, prvý návrh prvkov a ciest). Odborné rozhodnutia a overenie v teréne,
-> v RÚSES, ÚPN a v ŠOP SR ostávajú na tebe – pozri [Čo skript nerobí](#čo-skript-nerobí).
+Výpočty poskytujú podklady a pracovný návrh na ďalšie odborné spracovanie. Zahŕňajú výmery, priestorové prekrytia, charakteristiky reliéfu, hodnotenie erózneho ohrozenia, bilancie a predbežný návrh prvkov MÚSES a cestnej siete. Interpretácia výsledkov vyžaduje terénny prieskum a porovnanie s RÚSES, územným plánom a údajmi ŠOP SR. Rozsah týchto overení je uvedený v časti [Obmedzenia a odborné overenie](#obmedzenia-a-odborné-overenie).
 
-## Príklad: k. ú. Modra
+## Spracované územie
 
-Ukážka je spracovaná pre k. ú. Modra (okres Pezinok) – len ako príklad, nie je to odovzdaný projekt.
-Obvod nie je zo zadania: skript ho odvodil z hranice k. ú. bez zastavaného územia.
+Ukážka pre k. ú. Modra slúži na dokumentáciu výpočtového postupu. Obvod bol odvodený z hranice katastrálneho územia odpočítaním zastavaných plôch; nepochádza zo zadania projektu pozemkových úprav. Výstupy preto nemajú charakter odovzdaného projektu ani oficiálne vymedzeného obvodu PPÚ.
 
-| výsledok (k. ú. Modra) | hodnota |
+| Ukazovateľ pre k. ú. Modra | Hodnota |
 |---|---|
-| obvod netto (k. ú. 4 963,5 ha bez 6 zastavaných plôch) | 4 534,9 ha |
-| lesy / orná pôda / sady a vinice (VM 1) | 52,5 % / 15,0 % / 11,0 % |
-| KES súčasný → po návrhu MÚSES | 2,89 → 2,92 (stredná stabilita) |
-| prvky MÚSES | lesný komplex Malých Karpát, 4 MBc, 8 MBk, 23 alejí, OP 1, 2, 5, 6 |
-| poľné cesty: HPC / VPC (z toho nové) / prístupové | 1,5 / 9,8 (5,6) / 15,7 km |
-| nové hony | 58 honov (najväčší 58,8 ha) + 12 zvyškov na zatrávnenie |
-| spoločné a verejné zariadenia (bez prekrytí) | 636,2 ha (14,0 % obvodu) |
-| čas spracovania (notebook, vrátane sťahovania) | cca 45 min |
+| Výmera obvodu netto po odpočítaní 6 zastavaných plôch z k. ú. s výmerou 4 963,5 ha | 4 534,9 ha |
+| Podiel lesov / ornej pôdy / sadov a viníc (VM 1) | 52,5 % / 15,0 % / 11,0 % |
+| KES súčasného stavu / po realizácii návrhu MÚSES | 2,89 / 2,92; stredná ekologická stabilita |
+| Prvky MÚSES a opatrenia | Lesný komplex Malých Karpát, 4 MBc, 8 MBk, 23 alejí, OP 1, 2, 5, 6 |
+| Dĺžka hlavných / vedľajších / prístupových poľných ciest | 1,5 / 9,8 / 15,7 km; z vedľajších ciest je 5,6 km nových |
+| Navrhované hony | 58 honov, najväčší 58,8 ha; 12 zvyškových plôch na zatrávnenie |
+| Spoločné a verejné zariadenia bez viacnásobného započítania prekryvov | 636,2 ha; 14,0 % obvodu |
+| Čas spracovania na notebooku vrátane sťahovania údajov | Približne 45 min |
 
 | | |
 |---|---|
@@ -37,18 +30,25 @@ Obvod nie je zo zadania: skript ho odvodil z hranice k. ú. bez zastavaného úz
 | ![B_UM-3a](docs/img/B_UM_3a_sklon_reliefu.png) | ![B_UM-4b](docs/img/B_UM_4b_vodna_erozia.png) |
 | B_UM-3a – sklon reliéfu | B_UM-4b – vodná erózia podľa BPEJ |
 | ![C_UM-1](docs/img/C_UM_1_navrh_komunikacnych_zariadeni.png) | ![VZFU](docs/img/VZFU_vysledna_mapa_1_funkcne_usporiadanie.png) |
-| C_UM-1 – návrh poľných ciest | VZFU – výsledná mapa funkčného usporiadania (hony) |
+| C_UM-1 – návrh poľných ciest | VZFU – výsledná mapa funkčného usporiadania územia |
 
-## Čo treba mať
+## Technické požiadavky
 
-- **QGIS 4.x** (testované na 4.2.3, Windows) s GRASS – inštaluje sa spolu s QGIS. Skripty bežia v Pythone, ktorý je súčasťou QGIS
-  (`python-qgis.bat`), nič ďalšie sa neinštaluje.
-- Internet – údaje sa sťahujú z verejných služieb (spolu niekoľko sto MB na jedno k. ú.).
-- Približne 1 GB miesta na disku na jedno k. ú.
+- QGIS 4.x s GRASS. Postup bol testovaný vo verzii 4.2.3 v systéme Windows. Skripty používajú Python dodávaný s QGIS prostredníctvom `python-qgis.bat`; ďalšia inštalácia knižníc sa nevyžaduje.
+- Pripojenie na internet na sťahovanie údajov z verejných služieb. Objem vstupov dosahuje niekoľko stoviek MB na jedno katastrálne územie.
+- Približne 1 GB voľného miesta na jedno spracované územie.
 
-## Ako spustiť
+## Spustenie
 
-1. Skopíruj `sites/sablona.yaml` ako `sites/moje_ku.yaml` a vyplň aspoň:
+Ukážkové spracovanie Modry sa spúšťa z priečinka repozitára príkazom:
+
+```
+run.bat --site modra
+```
+
+Pre ďalšie územie sa vytvorí samostatný konfiguračný súbor:
+
+1. Súbor `sites/sablona.yaml` sa skopíruje ako `sites/moje_ku.yaml`. Vyplnia sa identifikačné údaje územia a cesta k hranici obvodu:
 
    ```yaml
    ku:
@@ -61,24 +61,28 @@ Obvod nie je zo zadania: skript ho odvodil z hranice k. ú. bez zastavaného úz
    autor: Meno Priezvisko
    ```
 
-   Ak hranicu obvodu nemáš, riadok `obvod_shp` vynechaj – obvod sa odvodí z hranice k. ú. bez intravilánu (len približne).
+   Ak hranica obvodu nie je k dispozícii, položka `obvod_shp` sa vynechá. Skript potom odvodí približný obvod z hranice katastrálneho územia po odpočítaní zastavaných plôch.
 
-2. Spusti v príkazovom riadku v priečinku repozitára:
+2. Spracovanie sa spustí príkazom:
 
    ```
    run.bat --site moje_ku
    ```
 
-   alebo priamo `"C:\Program Files\QGIS 4.2.3\bin\python-qgis.bat" run.py --site moje_ku`.
-   Ak máš QGIS inde, nastav predtým `set QGIS_ROOT=C:\cesta\k\QGIS`.
+   Priame spustenie je možné aj cez `"C:\Program Files\QGIS 4.2.3\bin\python-qgis.bat" run.py --site moje_ku`. Pri odlišnej inštalačnej ceste sa pred spustením nastaví `set QGIS_ROOT=C:\cesta\k\QGIS`.
 
-3. Výsledky sú v `work/moje_ku/`:
-   - `mapy/` – listy MÚSES (PDF), `mapy/VZFU/` – listy VZFU, `mapy/nahlad/` – PNG náhľady;
-   - `tabulky/` – bilancie a výmery (CSV, oddeľovač `;`, otvára sa v Exceli);
-   - `data/<k_u>.gpkg` – všetky vrstvy, dajú sa otvoriť v QGIS a ďalej upravovať;
-   - `log/` – podrobný výpis behu (sem pozri, keď niečo zlyhá).
+3. Výstupy sa ukladajú do `work/moje_ku/`:
 
-Celé spracovanie trvá 15 – 60 minút podľa veľkosti územia a rýchlosti služieb. Kroky sa dajú spúšťať aj samostatne:
+   | Priečinok alebo súbor | Obsah |
+   |---|---|
+   | `mapy/` | Mapové listy MÚSES v PDF |
+   | `mapy/VZFU/` | Mapové listy VZFU v PDF |
+   | `mapy/nahlad/` | Náhľady PNG |
+   | `tabulky/` | Bilancie a výmery v CSV s oddeľovačom `;`, vhodné na otvorenie v Exceli |
+   | `data/<k_u>.gpkg` | Priestorové vrstvy na ďalšie spracovanie v QGIS |
+   | `log/` | Záznam priebehu spracovania a chybové hlásenia |
+
+Celý výpočet trvá približne 15 až 60 minút podľa rozsahu územia a odozvy dátových služieb. Jednotlivé kroky možno spúšťať samostatne:
 
 ```
 run.bat --list                          # zoznam krokov
@@ -86,60 +90,50 @@ run.bat --site moje_ku --steps mapy     # len prekreslí mapy (napr. po úprave 
 run.bat --site moje_ku --from muses     # od návrhu MÚSES ďalej (po ručnej úprave vrstiev v gpkg)
 ```
 
-Stiahnuté údaje sa nesťahujú znova – ak chceš niektorý súbor stiahnuť nanovo, zmaž ho v `work/<k_u>/data/raw/`.
+Stiahnuté vstupy sa pri opakovanom spustení používajú z lokálneho priečinka `work/<k_u>/data/raw/`. Opätovné stiahnutie konkrétneho súboru sa vyvolá jeho odstránením z tohto priečinka.
 
-## Čo skript robí
+## Výpočtový postup
 
-| krok | čo urobí | výstup |
+| Krok | Obsah spracovania | Hlavný výstup |
 |---|---|---|
-| `obvod_ku` | ak chýba shp obvodu: hranica k. ú. (WFS ÚGKK) bez zastavaného územia (OSM) | `data/obvod_z_ku.gpkg` |
-| `obvod` | obvod PPÚ, vylúčené plochy (enklávy), samostatné časti, výmery do tab. 1 | `obvod_vymery.csv` |
-| `stiahnut` | BPEJ, veterná erózia, LPIS (VÚPOP); geológia, IG a HG rajóny (ŠGÚDŠ); DMR 5.0 a katastre (ÚGKK); vrstvy ZBGIS z WMS; III. vojenské mapovanie, ZM SR, ortofoto; OSM (cesty, toky, landuse, chránené územia, kóty) | `data/raw/` |
-| `priprava` | import do GeoPackage, DMR 2 m / 10 m, tieňovaný reliéf, sklon, expozícia | `data/raster/` |
-| `bpv` | posun elipsoidických výšok DMR do Bpv (medián z kót OSM) | `data/bpv_offset.txt` |
-| `ls` | LS faktor (dĺžka a sklon svahu) – GRASS r.watershed | `dlzka_svahu.tif` |
-| `vm1` | súčasná krajinná štruktúra (18 kategórií) z masiek ZBGIS + LPIS + OSM, chránené územia | `VM1_bilancia_sucasne_vyuzitie.csv` |
-| `historia` | rozpoznanie značiek III. VM (krúžky lesa, trávne značky, domy) → historické využitie 1876 – 1884 | `B_UM7_historicke_vs_sucasne.csv` |
-| `muses` | PPV, biocentrá (min. 3 ha), biokoridory pozdĺž tokov, interakčné prvky (existujúce NDV, protierózne pásy po vrstevnici, aleje), ekostabilizačné opatrenia OP 1 – OP 6; KES súčasný a navrhovaný; evidenčné listy | `bilancia_prvkov_MUSES.csv`, `KES.csv`, `el.txt` |
-| `vzfu` | TPK, chránená pôda, toky a pobrežné pozemky, ochranné pásma; návrh siete poľných ciest (HPC, VPC, prístupové) a nové hony ≤ 60 ha s funkciou (orná pôda / TTP / sady); SZO bez dvojitého započítania; bilancia 6.1 | `C_UM1_cesty_navrh.csv`, `VZFU_hony.csv`, `VZFU_bilancia_SZO.csv`, `VZFU_bilancia_druhov.csv` |
-| `mapy` | 13 listov MÚSES + 26 listov VZFU, A3, S-JTSK, s legendou, poznámkami a zdrojmi | `mapy/` |
+| `obvod_ku` | Pri chýbajúcej vstupnej hranici: vymedzenie k. ú. z WFS ÚGKK po odpočítaní zastavaných plôch OSM | `data/obvod_z_ku.gpkg` |
+| `obvod` | Obvod PPÚ, vylúčené plochy, samostatné časti a výmery do tabuľky č. 1 | `obvod_vymery.csv` |
+| `stiahnut` | BPEJ, veterná erózia a LPIS (VÚPOP); geológia, IG a HG rajóny (ŠGÚDŠ); DMR 5.0 a katastre (ÚGKK); vrstvy ZBGIS z WMS; III. vojenské mapovanie, ZM SR a ortofoto; cesty, toky, využitie krajiny, chránené územia a výškové kóty z OSM | `data/raw/` |
+| `priprava` | Import vrstiev do GeoPackage; DMR s rozlíšením 2 m a 10 m, tieňovaný reliéf, sklon a expozícia | `data/raster/` |
+| `bpv` | Odhad posunu elipsoidických výšok DMR do Bpv mediánom rozdielov oproti výškovým kótam OSM | `data/bpv_offset.txt` |
+| `ls` | Faktor dĺžky a sklonu svahu LS prostredníctvom GRASS `r.watershed` | `dlzka_svahu.tif` |
+| `vm1` | Súčasná krajinná štruktúra v 18 kategóriách z masiek ZBGIS, LPIS a OSM; vrstva chránených území | `VM1_bilancia_sucasne_vyuzitie.csv` |
+| `historia` | Odvodenie historického využitia krajiny v období 1876 až 1884 podľa značiek III. vojenského mapovania | `B_UM7_historicke_vs_sucasne.csv` |
+| `muses` | Potenciálna prirodzená vegetácia (PPV), biocentrá, biokoridory pozdĺž tokov, interakčné prvky vrátane NDV, protieróznych pásov a alejí; opatrenia OP 1 až OP 6; KES súčasného a navrhovaného stavu; evidenčné listy | `bilancia_prvkov_MUSES.csv`, `KES.csv`, `el.txt` |
+| `vzfu` | Typologicko-produkčné kategórie (TPK), chránená pôda, toky, pobrežné pozemky a ochranné pásma; sieť hlavných, vedľajších a prístupových poľných ciest; hony do 60 ha s určením funkcie; spoločné a verejné zariadenia bez viacnásobného započítania plôch; bilancia 6.1 | `C_UM1_cesty_navrh.csv`, `VZFU_hony.csv`, `VZFU_bilancia_SZO.csv`, `VZFU_bilancia_druhov.csv` |
+| `mapy` | 13 listov MÚSES a 26 listov VZFU vo formáte A3 v S-JTSK s legendou, poznámkami a zdrojmi údajov | `mapy/` |
 
-### Hlavné pravidlá návrhu
+### Pravidlá návrhu
 
-- **Biocentrá:** súvislé plochy lesa a NDV > 1 ha; menšie ako 3 ha sa rozšíria na susednú ornú pôdu, TTP alebo sady.
-- **Biokoridory:** pomenované toky ≥ 500 m (pás 30 m), bezmenné toky ≥ 800 m ako navrhované MBk.
-- **Protierózne pásy:** trávnaté pásy s drevinami š. 10 m po vrstevnici každých 15 m výšky na ornej pôde so sklonom > 7°.
-- **OP 6:** zatrávnenie ornej pôdy na svahoch > 12° (5. číslica BPEJ 6 – 9); **OP 4:** zosuvy podľa GM SR 1 : 50 000.
-- **Cesty:** existujúce poľné cesty ≥ 400 m sa rekonštruujú ako VPC, najdlhšie od verejnej cesty ako HPC; hony > 60 ha sa delia
-  novou VPC; nové cesty, bez ktorých hony nestratia prístup, sa vypustia.
-- **Funkcia honov:** existujúce TTP a sady ostávajú; orný hon sa zatrávni pri TPK T alebo ak ≥ 50 % leží na svahoch > 12°
-  alebo ≥ 30 % na zosuvoch; TPK O1 ostáva ornou pôdou. Dôvod je zapísaný pri každom hone (`VZFU_hony.csv`).
+- Biocentrá sa odvodzujú zo súvislých plôch lesa a nelesnej drevinovej vegetácie (NDV) s výmerou nad 1 ha. Pri plochách menších ako 3 ha sa navrhuje rozšírenie na priľahlú ornú pôdu, trvalé trávne porasty (TTP) alebo sady.
+- Pomenované vodné toky s dĺžkou aspoň 500 m v obvode tvoria základ hydrických biokoridorov s predvolenou šírkou 30 m. Bezmenné toky s dĺžkou aspoň 800 m sa zaraďujú medzi navrhované miestne biokoridory.
+- Na ornej pôde so sklonom nad 7° sa navrhujú trávnaté protierózne pásy s drevinami široké 10 m. Pásy sledujú vrstevnice s výškovým intervalom 15 m.
+- Opatrenie OP 6 zahŕňa zatrávnenie ornej pôdy na svahoch nad 12° podľa 5. číslice kódu BPEJ v rozsahu 6 až 9. Opatrenie OP 4 sa vzťahuje na zosuvné územia podľa Geologickej mapy SR v mierke 1 : 50 000.
+- Existujúce poľné cesty dlhé aspoň 400 m sa zaraďujú medzi vedľajšie poľné cesty (VPC) s návrhom rekonštrukcie. Najdlhšie úseky napojené na verejnú cestu sa zaraďujú medzi hlavné poľné cesty (HPC). Hony nad 60 ha sa delia novou VPC. Nadbytočné navrhované cesty sa vypúšťajú pri zachovaní prístupu k honom.
+- Existujúce TTP a sady si zachovávajú funkciu. Pri ornej pôde sa navrhuje zatrávnenie, ak prevláda TPK skupiny T, aspoň 50 % plochy leží na svahoch nad 12° alebo aspoň 30 % na zosuvoch. TPK O1 zostáva ornou pôdou. Dôvod zaradenia každého honu je uvedený v `VZFU_hony.csv`.
 
-Prahové hodnoty, stupne ekologickej stability a texty sa dajú zmeniť v `sites/<k_u>.yaml` – všetky možnosti sú opísané
-v `sites/sablona.yaml`.
+Konfigurácia `sites/<k_u>.yaml` obsahuje nastavenia územia, stupne ekologickej stability, vybrané prahové hodnoty a vlastné texty. Príklady ich zápisu sú v `sites/sablona.yaml`. Ďalšie geometrické pravidlá a prahové hodnoty sú definované priamo vo výpočtových skriptoch.
 
-## Čo skript nerobí
+## Obmedzenia a odborné overenie
 
-- **Nenahradí terénny prieskum.** Druhové zloženie, invázne druhy, kultúrne prvky, skládky a meliorácie sú v mapách
-  a evidenčných listoch označené „terénny prieskum“ alebo „doplniť“.
-- **Nepozná RÚSES.** Prvky RÚSES (kódy, názvy, väzby) treba vypísať z textu RÚSES okresu do `sites/*.yaml`. Bez toho sú
-  všetky biocentrá a biokoridory miestne.
-- **Vetrolamy nenavrhuje.** Návrh je urobený pre pahorkatinu a vrchovinu s vodnou eróziou. Na rovine s veternou eróziou
-  (Podunajská nížina a pod.) mapa B_UM-4c ukáže ohrozenie, ale vetrolamy treba doplniť ručne.
-- **PPV je odvodená**, nie prevzatá z Geobotanickej mapy – hranice podľa IG rajónov, výšky a tokov. Porovnaj s mapou Michalka et al.
-- **Historické využitie** je poloautomatické – lúky sa rozpoznajú len čiastočne a vinice (značky viniča) vôbec nie,
-  takže vo vinohradníckych obciach sa zarátajú do ornej pôdy. Na niektorých listoch III. VM je les kreslený bez krúžkov –
-  napr. v Modre sa tak horská časť lesa zaradila do ornej pôdy. Výsledok treba vždy pozrieť na
-  `data/raw/img/hist_kontrola.png` a prípadne opraviť vrstvu `hist_vyuzitie`.
-- **Chránené územia** sa berú z OSM (služby ŠOP SR nie sú vždy dostupné) – over ich na enviroportal.sk.
-- **ÚPN, siete (plyn, vodovod), LHP** nie sú vo verejných dátach – treba ich doplniť.
-- **Skupiny kvality BPEJ** sa berú z atribútu VÚPOP – over ich v prílohe NV SR č. 58/2013 Z. z.
-- Názvy biocentier sú z bodov OSM – over ich na ZM SR 1 : 10 000 (`data/raw/img/zmsr.jpg`) a zapíš do `muses.mbc_nazvy`.
+- Druhové zloženie porastov, invázne druhy, kultúrne prvky, skládky a meliorácie vyžadujú terénny prieskum. Príslušné položky v mapách a evidenčných listoch sú označené „terénny prieskum“ alebo „doplniť“.
+- Kódy, názvy a väzby prvkov RÚSES sa dopĺňajú podľa textovej a mapovej časti RÚSES okresu do `sites/*.yaml`. Automatické označenie prvku ako regionálneho alebo nadregionálneho nepotvrdzuje jeho zhodu s RÚSES.
+- Návrhové pravidlá sú určené pre pahorkatinné a vrchovinné územia s vodnou eróziou. Vetrolamy sa automaticky nenavrhujú. V rovinatých oblastiach s veternou eróziou, napríklad v Podunajskej nížine, mapa B_UM-4c zobrazuje ohrozenie; návrh vetrolamov vyžaduje samostatné spracovanie.
+- PPV sa odvodzuje podľa IG rajónov, nadmorskej výšky a vodných tokov. Vymedzenie jednotiek treba porovnať s Geobotanickou mapou (Michalko a kol.).
+- Rekonštrukcia historického využitia je poloautomatická. Lúky sa rozpoznávajú len čiastočne a značky viníc sa nerozpoznávajú, preto môžu byť vinice zaradené do ornej pôdy. Na listoch III. vojenského mapovania s lesom bez kruhových značiek vzniká rovnaká chyba; v ukážke Modry sa týka horskej časti lesa. Výsledok sa kontroluje na `data/raw/img/hist_kontrola.png` a podľa potreby sa opraví vrstva `hist_vyuzitie`.
+- Chránené územia sa preberajú z OSM. Ich rozsah a kategórie vyžadujú overenie podľa údajov ŠOP SR a na enviroportal.sk.
+- Územný plán, inžinierske siete vrátane plynovodu a vodovodu a údaje lesného hospodárskeho plánu (LHP) nie sú súčasťou automatického spracovania a dopĺňajú sa samostatne.
+- Skupiny kvality BPEJ sa preberajú z atribútu VÚPOP. Ich zaradenie treba overiť podľa prílohy nariadenia vlády SR č. 58/2013 Z. z.
+- Názvy biocentier vychádzajú z miestnych názvov v OSM. Overené názvy zo ZM SR 1 : 10 000 (`data/raw/img/zmsr.jpg`) sa zapisujú do `muses.mbc_nazvy`.
 
-## Vlastné texty a úpravy
+## Úprava textov a vrstiev
 
-Poznámky na mapách sa generujú z údajov (výšky, sklon, erózia, BPEJ, výmery …). Keď chceš vlastný text, zapíš ho do
-`sites/<k_u>.yaml`; hodnoty z výpočtu sa dajú vložiť cez `{…}`:
+Poznámky mapových listov sa zostavujú z vypočítaných údajov o výškach, sklone, erózii, BPEJ a výmerách. Vlastné znenie sa zadáva v `sites/<k_u>.yaml`. Zástupné výrazy v zložených zátvorkách sa nahrádzajú hodnotami z výpočtu:
 
 ```yaml
 texty:
@@ -149,10 +143,9 @@ texty:
       - "Priemerný sklon {sklon}°; svahy nad 7° tvoria {nad7} % obvodu."
 ```
 
-Ručne upravené vrstvy v `data/<k_u>.gpkg` (napr. posunutý biokoridor) sa pri ďalšom behu kroku `muses` prepíšu –
-uprav ich až nakoniec, alebo po úprave spusti len `--steps vzfu mapy`.
+Opätovné spustenie kroku `muses` prepíše aj ručne upravené návrhové vrstvy v `data/<k_u>.gpkg`. Ručné zásahy sa preto vykonávajú po výpočte. Ak majú zostať zachované, nadväzujúce spracovanie sa spustí iba príkazom `--steps vzfu mapy`.
 
-## Štruktúra
+## Štruktúra repozitára
 
 ```
 run.py, run.bat        spustenie
@@ -163,10 +156,8 @@ docs/img/              náhľady príkladu
 work/                  pracovné priečinky (údaje a výstupy, nie sú v gite)
 ```
 
-## Zdroje údajov
+## Zdroje údajov a metodika
 
-ÚGKK SR (ZBGIS, INSPIRE CP a EL – DMR 5.0, III. vojenské mapovanie, ZM SR, ortofotomozaika), NPPC–VÚPOP (BPEJ, veterná erózia,
-LPIS), ŠGÚDŠ (Geologická mapa SR 1 : 50 000, IG rajonizácia, Atlas krajiny SR), © prispievatelia OpenStreetMap (ODbL).
-Pri použití máp uveď zdroje – každý list ich má v rohovej pečiatke.
+ÚGKK SR poskytuje podklady ZBGIS, INSPIRE CP a EL vrátane DMR 5.0, III. vojenského mapovania, ZM SR a ortofotomozaiky. Údaje BPEJ, veternej erózie a LPIS pochádzajú z NPPC–VÚPOP. Geologická mapa SR v mierke 1 : 50 000, IG a HG rajonizácia a podklady Atlasu krajiny SR pochádzajú zo ŠGÚDŠ. Údaje OpenStreetMap sú použité s uvedením © prispievatelia OpenStreetMap, licencia ODbL. Zdroje sú uvedené aj v rohovej pečiatke každého mapového listu a pri ďalšom použití máp sa zachovávajú.
 
-Metodika KES: Reháčková, T., Pauditšová, E. (2007) – stupne ekologickej stability (tab. 4) a hodnotiaca stupnica KES (tab. 5).
+Výpočet KES vychádza z metodiky Reháčkovej, T. a Pauditšovej, E. (2007): stupne ekologickej stability podľa tabuľky č. 4 a hodnotiaca stupnica KES podľa tabuľky č. 5.

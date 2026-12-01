@@ -1,5 +1,4 @@
-# Step 3.2: KES (Reháčková & Pauditšová 2007) – current from VM 1, proposed from MÚSES layers (raster 2 m, priority overwrite)
-# logic of nastroje_technicka_sprava/kes2.py, rewritten for PyQGIS/GDAL
+# KES podľa Reháčkovej a Pauditšovej (2007): súčasný stav z VM 1, návrh z vrstiev MÚSES, raster 2 m.
 import csv, json, collections
 import numpy as np
 from osgeo import gdal, ogr, osr
@@ -23,13 +22,12 @@ def rast_geoms(items, dtype=gdal.GDT_Int16):
     gdal.RasterizeLayer(ds, [1], l, options=["ATTRIBUTE=v"])
     return ds.ReadAsArray()
 
-# degrees of ecological stability S (tab. 4 of the methodology) – defaults below (chosen for Dohňany), a site changes them in
-# sites/*.yaml (kes.stupne: {kód VM 1: S}); reasons belong to the MÚSES text, chapter 4
+# Predvolené stupne ekologickej stability S (tab. 4); úpravy v sites/*.yaml, kes.stupne: {kód VM 1: S}.
 S = {1: 1,    # orná pôda – polia intenzívne (1; 2)
      2: 3,    # TTP – extenzívne lúky a pasienky (3)
      3: 2,    # sady, záhrady (1; 2) – staré extenzívne sady
      4: 2,    # sídelná a úžitková zeleň
-     5: 4,    # lesy – listnaté porasty pôvodných drevín (dub, hrab, buk), RÚSES Púchov (2 – 5)
+     5: 4,    # lesy – listnaté porasty pôvodných drevín (dub, hrab, buk)
      6: 3,    # NDV plošná (2; 3)
      7: 2,    # NDV líniová (2; 3)
      8: 4,    # mokrade (3 – 5)

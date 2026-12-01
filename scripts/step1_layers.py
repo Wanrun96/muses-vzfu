@@ -1,4 +1,4 @@
-# Step 1: protected sites (chranene) and dissolved VM 1 (first part of build_design.py, without the Trstice VM 3 design)
+# Chránené územia a zlúčenie plôch VM 1 podľa kategórií využitia.
 from common import *
 obv = next(gpkg_layer("obvod").getFeatures()).geometry()
 ps = QgsVectorLayer(os.path.join(RAW, "wms-ps_ProtectedSite.geojson"), "ps", "ogr")

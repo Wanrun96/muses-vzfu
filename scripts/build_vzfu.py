@@ -336,7 +336,7 @@ tick("pruning %d candidates" % len(cand))
 for f in cand:
     tick("  candidate %d" % f.id())
     rm = removed | {f.id()}; wbo = wb_only
-    if far_ha(rm) > base_far + 2.0: continue   # no field may end up > 600 m from a road
+    if far_ha(rm) > base_far + 2.0: continue   # nárast plochy vzdialenej od ciest nad 600 m najviac o 2 ha
     hs = make_hony(rm, wbo)
     if max(p.area() for p in hs) <= HON_MAX and no_access(hs, rm) <= base_na + 0.5:
         removed.add(f.id()); wb_only[:] = wbo
@@ -508,7 +508,6 @@ for g_, nm_, w_ in ((r561, "%s (existujúca, správca SSC)" % KAT.get("primary",
     if not g_.isEmpty(): sz("verejné", "VZ", nm_, g_.buffer(w_, 2).intersection(obv), g_.intersection(obv).length())
 if not tok.isEmpty(): sz("verejné", "VZ", "vodný tok %s (SVP, š. p.)" % VVT_N, tok.intersection(obv))
 # balance 6.2 without double counting: each m² is counted once, in the group of the highest priority
-# (alleys lie on road land, OP 1 partly inside RBk 18, MÚSES elements overlap road land at crossings ...)
 PRIO = ["verejné", "spoločné – komunikačné", "spoločné – vodohospodárske", "spoločné – ekologické", "spoločné – protierózne", "spoločné – krajinotvorné"]
 taken = QgsGeometry(); bil = {}
 szo.startEditing()

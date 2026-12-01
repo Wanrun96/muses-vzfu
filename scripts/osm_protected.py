@@ -1,4 +1,4 @@
-# OSM protected areas -> wms-ps_ProtectedSite.geojson (fallback: ŠOP geoserver unavailable 30.11.2026)
+# Chránené územia z OSM do wms-ps_ProtectedSite.geojson v S-JTSK.
 import json
 from common import *
 d = json.load(open(os.path.join(RAW, "osm_protected.json"), encoding="utf8"))["elements"]

@@ -1,8 +1,8 @@
-# pracovné priečinky s dátami a výstupmi (stovky MB) – do gitu nepatria
+# Pracovné údaje a výstupy
 work/
 __pycache__/
 *.pyc
 *.log
-# vlastné odovzdané územia – len lokálne
+# Lokálne nastavenia ďalších území
 sites/dohnany.yaml
 sites/trstice.yaml

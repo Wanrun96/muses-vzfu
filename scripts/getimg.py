@@ -19,7 +19,7 @@ for k in (sys.argv[1:] or ["hm3", "zmsr", "orto"]):
         n = caps(u); print(k, n); l = n[1]
     px = int(round((X1 - X0) / 2))     # 2 m / px
     w = px; h = int(px * (Y1 - Y0) / (X1 - X0))
-    # the server refuses big images: download tiles of <= 2000 px and stitch them
+    # WMS mozaika z dlaždíc s rozmerom najviac 2000 px.
     from PIL import Image
     import io
     T = 2000; mos = Image.new("RGB", (w, h), "white"); sx = (X1 - X0) / w; sy = (Y1 - Y0) / h

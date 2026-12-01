@@ -1,6 +1,6 @@
-# Príklad: k. ú. Modra (okres Pezinok). Ukážka spracovania – nie je to odovzdaný projekt ani oficiálny obvod PPÚ.
-# Obvod nie je zo zadania: skript ho odvodí z hranice k. ú. (WFS ÚGKK) bez zastavaného územia (OSM) – krok obvod_ku.
-# Pre vlastné k. ú. skopíruj súbor sablona.yaml, nie tento.
+# Ukážkové spracovanie k. ú. Modra (okres Pezinok).
+# Približný obvod sa odvodzuje z hranice k. ú. (WFS ÚGKK) po odpočítaní zastavaných plôch (OSM).
+# Nastavenia ďalších území sa pripravujú podľa sablona.yaml.
 
 ku:
   nazov: Modra

@@ -1,9 +1,6 @@
-# B_UM-7: historical land use 1876 – 1884 from the III. military survey (ÚGKK WMS hm_III_vm -> hm3.jpg, 2 m/px)
-# 1. hist_detect.py recognises the map signs (open circles = les, small bush-like signs = lúky a pasienky, solid blocks = domy)
-#    and writes their density classes to data/raster/hist_trieda.tif (5 m cells, boundaries follow the extent of the signs)
-# 2. main stream traced along the double line of the III. VM (not copied from the present stream network) and hamlets
-#    read by eye: pixel coordinates of the 1600 px control image hist_kontrola.png in sites/*.yaml (historia.tok_px, historia.domy_px)
-# 3. the rest of the obvod (blank parcels with dash-dot field boundaries) = orná pôda
+# B_UM-7: historické využitie krajiny v období 1876 až 1884 podľa III. vojenského mapovania.
+# Vstup: hist_trieda.tif s bunkou 10 m; ručne odčítané toky a sídla v historia.tok_px a historia.domy_px.
+# Plochy bez rozpoznaných značiek sa zaraďujú do ornej pôdy.
 import csv
 from osgeo import gdal, ogr
 from common import *

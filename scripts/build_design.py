@@ -92,7 +92,7 @@ save(ppv, "ppv")
 json.dump(PPV, open(os.path.join(ROOT, "data", "ppv_classes.json"), "w", encoding="utf8"), ensure_ascii=False)
 print("PPV", {f["kod"]: round(f["vymera_ha"], 1) for f in ppv.getFeatures()})
 
-# ---- toponyms: OSM locality points (to be checked on ZM SR in step 5)
+# ---- miestne názvy z bodov OSM, overenie podľa ZM SR
 TOPO = [(f["name"], f.geometry().asPoint().x(), f.geometry().asPoint().y()) for f in gpkg_layer("osm_places").getFeatures()
         if f["type"] in ("locality", "hamlet") and f.geometry().distance(obv) < 300]
 used_names = {}
@@ -116,7 +116,7 @@ op = mem("MultiPolygon", "opatrenia", [("kod", "string"), ("typ", "string"), ("v
 nat = cls(5, 6).buffer(12, 4).buffer(-12, 4).intersection(obv)
 cl = sorted([p for p in parts(nat) if p.area() > 1.0e4], key=lambda p: -p.area())
 LK = cfg("muses.lesny_komplex")
-# a forest massif much larger than a local biocentre is a regional / supraregional element – mark it, its code comes from RÚSES
+# Predbežné regionálne označenie veľkého lesného komplexu; kód a vymedzenie vyžadujú overenie v RÚSES.
 if not LK and cl and cl[0].area() > cfg("muses.lesny_komplex_od_ha", 100) * 1e4:
     LK = {"kod": "RBk L", "nazov": "lesný komplex (prvok RÚSES – kód a vymedzenie overiť)",
           "stav": "regionálny prvok ÚSES (%s) – existujúci, funkčný; vymedzený orientačne celým lesným komplexom v obvode" % RUSES}

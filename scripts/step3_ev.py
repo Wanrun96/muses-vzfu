@@ -1,5 +1,4 @@
-# Step 3.3: evidenčné listy prvkov MÚSES (composition by exact overlay: VM 1, BPEJ, TPK, PPV) -> tabulky/ev.json, el.txt
-# logic of nastroje_technicka_sprava/ev2.py + el.py, rewritten for PyQGIS; texts generated from the data, field items left "terénny prieskum"
+# Evidenčné listy prvkov MÚSES z prekrytia VM 1, BPEJ, TPK, PPV a geológie: tabulky/ev.json, el.txt.
 import csv, json, collections
 from common import *
 
@@ -53,7 +52,7 @@ for kod, nm, st, dl, sir, popis, g in els:
                     ip_ha=round(g.buffer(50, 2).intersection(ipn).area() / 1e4, 2))
 json.dump(res, open(os.path.join(ROOT, "tabulky", "ev.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
 
-# ---------------------------------------------------------------- el.txt (markup for build.js)
+# ---------------------------------------------------------------- evidenčné listy el.txt
 f = lambda x, n=2: f"{x:,.{n}f}".replace(",", " ").replace(".", ",")
 KAT = {"MBc": "miestne biocentrum (MBc)", "MBk": "miestny biokoridor (MBk), hydrický", "RBk": "regionálny biokoridor (RBk), hydrický"}
 KAT.update(cfg("evidencne_listy.kategorie") or {})
@@ -119,4 +118,4 @@ for kod, e in res.items():
             "|Dátum spracovania|%s, %s|" % (cfg("datum_text", ""), cfg("evidencne_listy.autor", cfg("autor", ""))), "SRC|Zdroj: vlastné spracovanie (%s)" % cfg("rok", "")]
 open(os.path.join(ROOT, "tabulky", "el.txt"), "w", encoding="utf-8").write("\n".join(out) + "\n")
 print(len(res), "listov;", len(out), "riadkov")
-for k, e in res.items(): print(k, e["nazov"], round(e["area"], 2), e["vazby"], "R6", e["r6_m"])
+for k, e in res.items(): print(k, e["nazov"], round(e["area"], 2), e["vazby"], "navrhovaná cesta", e["r6_m"])

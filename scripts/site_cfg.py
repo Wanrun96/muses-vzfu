@@ -33,7 +33,7 @@ SITE = _load()
 
 
 def cfg(key, default=None):
-    """SITE value by a dotted path, e.g. cfg('vzfu.ttp_svah_podiel', 0.5)"""
+    """Hodnota SITE podľa bodkovanej cesty, napr. cfg('vzfu.ttp_podiel_svahy_12', 0.5)."""
     v = SITE
     for k in key.split("."):
         if not isinstance(v, dict) or k not in v:
@@ -115,7 +115,7 @@ def bpv_offset():
     raise SystemExit("Chýba bpv_offset: spusti krok 'bpv' (run.py --steps bpv) alebo ho zadaj v sites/*.yaml")
 
 
-# default PPV units – Carpathian hill land (as used for Dohňany); a site overrides them with 'ppv:' in sites/*.yaml
+# Predvolené jednotky PPV pre karpatskú pahorkatinu; upravujú sa položkou ppv v sites/*.yaml.
 PPV_DEFAULT = [
     {"kod": "Al", "nazov": "Jelšové lesy na nivách podhorských a horských vodných tokov", "farba": "#5b9bd5", "pravidlo": "niva",
      "ig_rajony": ["Fh", "P"], "dreviny": "jelša lepkavá a sivá, vŕba krehká, jaseň štíhly"},

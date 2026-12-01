@@ -65,13 +65,13 @@ def clean(mask, close_r, open_r, min_px):
     lab2, n2 = ndi.label(m)
     if n2:
         sz = ndi.sum(m, lab2, range(1, n2 + 1)); keep = np.zeros(n2 + 1, bool); keep[1:] = sz >= min_px; m = keep[lab2]
-    return ndi.binary_fill_holes(m) if False else m
+    return m
 
 dc, cell = density(circles, 150)
 ds, _ = density(signs, 200)
 dh, _ = density(houses, 80)
-les = clean(dc >= 2, 8, 4, 120)                # >= 4 circles within 150 m (spacing of signs 100 - 140 m)
-luky = clean((ds >= 2) & ~les, 6, 3, 120)      # >= 3 signs within 200 m
+les = clean(dc >= 2, 8, 4, 120)                # aspoň 2 kruhové značky v okruhu 150 m
+luky = clean((ds >= 2) & ~les, 6, 3, 120)      # aspoň 2 značky v okruhu 200 m
 zast = clean((dh >= 3) & ~les, 2, 1, 8)        # >= 3 houses within 80 m
 cls = np.zeros(les.shape, np.uint8)
 cls[luky] = 2; cls[les] = 1; cls[zast] = 3

@@ -17,14 +17,13 @@ if "dmr" in what:
     out = os.path.join(RAW, "dmr.tif")
     if not os.path.exists(out):
         r = tr(QgsRectangle(DMR_EXT[0] - 200, DMR_EXT[1] - 200, DMR_EXT[2] + 200, DMR_EXT[3] + 200), "EPSG:3046")
-        # EPSG:3046 axis order N,E ; coverage axes named? use DescribeCoverage labels
+        # Názvy osí WCS pre EPSG:3046.
         dc = get("https://inspirews.skgeodesy.sk/geoserver/el/ows?service=WCS&version=2.0.1&request=DescribeCoverage&coverageId=el__EL.GridCoverage").decode()
         import re
         labels = re.search(r'axisLabels="([^"]+)"', dc).group(1).split()
         print("axes", labels)
-        # r.xMinimum = Easting, r.yMinimum = Northing
+        # Súradnice QgsRectangle: x = východná, y = severná súradnica.
         ranges = {labels[0]: None, labels[1]: None}
-        # first axis label corresponds to Northing for 3046 (lowerCorner 5289631 = N)
         q = [("service", "WCS"), ("version", "2.0.1"), ("request", "GetCoverage"),
              ("coverageId", "el__EL.GridCoverage"), ("format", "image/tiff"),
              ("subset", "E(%f,%f)" % (r.xMinimum(), r.xMaximum())),
@@ -78,7 +77,7 @@ def overpass(name, body, buf=9000):
     data = get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode(), timeout=600)
     open(out, "wb").write(data); print(name, "bytes", len(data))
 
-if "prot" in what:   # protected areas and NATURA 2000 (fallback when the ŠOP SR services are not reachable)
+if "prot" in what:   # chránené územia a Natura 2000 podľa OSM
     overpass("osm_protected", ' way["boundary"="protected_area"]({bb}); relation["boundary"="protected_area"]({bb});\n'
                               ' way["leisure"="nature_reserve"]({bb}); relation["leisure"="nature_reserve"]({bb});', 6000)
 if "ele" in what:    # peaks with elevation – used to estimate the ellipsoidal -> Bpv offset of the DMR (step bpv)

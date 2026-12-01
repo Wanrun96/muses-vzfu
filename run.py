@@ -5,7 +5,8 @@
     python-qgis run.py --site modra --from muses    # od kroku ďalej
     python-qgis run.py --list                       # zoznam krokov
 
-Každý krok spúšťa skripty zo scripts/ v samostatnom procese (QGIS sa inicializuje znova, chyba nezhodí ostatné kroky).
+Skripty zo scripts/ sa spúšťajú v samostatných procesoch s vlastnou inicializáciou QGIS.
+Chyba v príprave obvodu alebo vstupných vrstiev zastaví nadväzujúce spracovanie.
 Výstup: <pracovny_priecinok>/mapy, tabulky, data; log v <pracovny_priecinok>/log/.
 """
 import argparse, os, subprocess, sys, time
