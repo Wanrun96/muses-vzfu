@@ -32,6 +32,15 @@ Ukážka pre k. ú. Modra slúži na dokumentáciu výpočtového postupu. Obvod
 | ![C_UM-1](docs/img/C_UM_1_navrh_komunikacnych_zariadeni.png) | ![VZFU](docs/img/VZFU_vysledna_mapa_1_funkcne_usporiadanie.png) |
 | C_UM-1 – návrh poľných ciest | VZFU – výsledná mapa funkčného usporiadania územia |
 
+## Mapové výstupy
+
+Kompletný súbor máp pre k. ú. Modra je uložený v [mapy/modra/](mapy/modra/). Obsahuje 13 listov MÚSES a 26 listov VZFU, spolu 39 súborov PDF a 39 náhľadov PNG. Obrázky uvedené vyššie zobrazujú výber z tohto súboru.
+
+| Časť spracovania | Mapové listy PDF | Náhľady PNG |
+|---|---|---|
+| MÚSES, 13 listov | [PDF](mapy/modra/) | [PNG](mapy/modra/nahlad/) |
+| VZFU, 26 listov | [PDF](mapy/modra/VZFU/) | [PNG](mapy/modra/nahlad/VZFU/) |
+
 ## Technické požiadavky
 
 - QGIS 4.x s GRASS. Postup bol testovaný vo verzii 4.2.3 v systéme Windows. Skripty používajú Python dodávaný s QGIS prostredníctvom `python-qgis.bat`; ďalšia inštalácia knižníc sa nevyžaduje.
@@ -153,6 +162,7 @@ sites/                 nastavenia území (sablona.yaml, modra.yaml)
 scripts/               jednotlivé kroky (dajú sa spúšťať aj samostatne s premennou KP_SITE)
 tools/                 pomocné skripty (referenčný obrázok s mriežkou na ručnú digitalizáciu)
 docs/img/              náhľady príkladu
+mapy/modra/            zverejnené mapové listy Modry (PDF a PNG)
 work/                  pracovné priečinky (údaje a výstupy, nie sú v gite)
 ```
 
