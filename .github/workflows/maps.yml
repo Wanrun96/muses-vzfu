@@ -66,7 +66,8 @@ jobs:
             exit 0
           fi
           sudo apt-get update -qq && sudo apt-get install -y -qq wireguard-tools > /dev/null
-          ips=$(for h in $UGKK_HOSTS; do getent ahostsv4 "$h" | awk '{print $1"/32"}'; done | sort -u | paste -sd, -)
+          # ipinfo.io ide tiež cez tunel – ukáže, z akej krajiny VPN vychádza
+          ips=$(for h in $UGKK_HOSTS ipinfo.io; do getent ahostsv4 "$h" | awk '{print $1"/32"}'; done | sort -u | paste -sd, -)
           echo "Cez VPN: $ips"
           # Len adresy ÚGKK cez tunel; bez DNS (rieši ho runner) a bez IPv6.
           printf '%s\n' "$WG_CONFIG" | tr -d '\r' \
@@ -74,7 +75,11 @@ jobs:
             | sudo tee /etc/wireguard/wg0.conf > /dev/null
           sudo chmod 600 /etc/wireguard/wg0.conf
           sudo wg-quick up wg0
-          sudo wg show wg0 | grep -E 'endpoint|allowed ips|handshake' || true
+          echo "Výstup VPN:"; curl -s -m 20 https://ipinfo.io/json | grep -E '"(ip|city|country|org)"' || echo "  ipinfo.io cez tunel neodpovedá"
+          sudo wg show wg0 | grep -E 'endpoint|allowed ips|handshake|transfer' || true
+          if ! sudo wg show wg0 latest-handshakes | awk '{exit !($2 > 0)}'; then
+            echo "::error::VPN sa nepripojila (žiadny handshake so serverom). Skontrolujte, či kľúč v WG_CONFIG nie je zrušený."
+          fi
 
       - name: Dostupnosť dátových služieb
         run: |
