@@ -39,23 +39,46 @@ def qgis_root():
     return os.environ.get("QGIS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
 
 
+def grass_command(script):
+    root = qgis_root()
+    grass = os.path.join(root, "bin", "grass85.bat")
+    if not os.path.exists(grass):
+        import glob
+        candidates = sorted(glob.glob(os.path.join(root, "bin", "grass*.bat")))
+        grass = candidates[0] if candidates else None
+    if not grass:
+        return None
+
+    version = os.path.splitext(os.path.basename(grass))[0]
+    paths = [
+        os.path.join(root, "bin", "o4w_env.bat"),
+        os.path.join(root, "apps", "grass", version, "etc", "env.bat"),
+        os.path.join(root, "bin", "python3.exe"),
+        os.path.join(root, "apps", "grass", version, "etc", version + ".py"),
+    ]
+    if not all(os.path.isfile(path) for path in paths):
+        return None
+
+    o4w_env, grass_env, python, grass_script = paths
+    target = os.path.join(SCR, script.split()[1])
+    return 'call "{}" && call "{}" && "{}" "{}" --tmp-project EPSG:5514 --exec python "{}"'.format(
+        o4w_env, grass_env, python, grass_script, target
+    )
+
+
 def run_script(script, env, log, language="sk"):
     if script.startswith("@grass "):
-        grass = os.path.join(qgis_root(), "bin", "grass85.bat")
-        if not os.path.exists(grass):
-            import glob
-            g = sorted(glob.glob(os.path.join(qgis_root(), "bin", "grass*.bat")))
-            grass = g[0] if g else None
-        if not grass:
+        cmd = grass_command(script)
+        if not cmd:
             print(cli_text("grass_missing", language)); return 1
-        cmd = [grass, "--tmp-project", "EPSG:5514", "--exec", "python", os.path.join(SCR, script.split()[1])]
     else:
         cmd = [sys.executable, os.path.join(SCR, script)]
     t0 = time.time()
     with open(log, "a", encoding="utf8") as lf:
         lf.write("\n===== %s  %s\n" % (time.strftime("%H:%M:%S"), " ".join(cmd)))
         lf.flush()
-        p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT, shell=script.startswith("@grass"))
+        p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT,
+                           shell=script.startswith("@grass "))
     print("  %-18s %s  (%.0f s)" % (script.replace("@grass ", ""), "OK" if p.returncode == 0 else cli_text("error_status", language, code=p.returncode), time.time() - t0))
     return p.returncode
 
@@ -91,7 +114,8 @@ def main(argv=None, language="sk"):
         for s in scripts:
             if run_script(s, env, log, language=language) != 0:
                 failed.append(s)
-                if n in ("obvod_ku", "obvod", "priprava"): print(cli_text("required_step_failed", language)); sys.exit(1)
+                if n in ("obvod_ku", "obvod", "priprava", "bpv", "ls"):
+                    print(cli_text("required_step_failed", language)); sys.exit(1)
     print(cli_text("done", language) if not failed else cli_text("done_with_errors", language, scripts=", ".join(failed)))
     sys.exit(1 if failed else 0)
 

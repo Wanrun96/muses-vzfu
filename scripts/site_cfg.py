@@ -4,6 +4,7 @@
 # Modul nepotrebuje QGIS – používajú ho aj sťahovacie skripty a skripty len s GDAL/numpy.
 import os, sys, math
 import yaml
+import numpy as np
 from cli_i18n import cli_text
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -108,7 +109,7 @@ def text(key, default=None, **v):
 
 # ---------------------------------------------------------------- shared design inputs
 def bpv_offset():
-    """ellipsoidal (ETRS89) DMR heights -> Bpv: sites/*.yaml 'bpv_offset', otherwise estimated by step 'bpv' from OSM peaks"""
+    """Ellipsoidal (ETRS89) DMR heights -> Bpv, from sites/*.yaml or the DVRM05 step."""
     v = cfg("bpv_offset")
     if v is not None:
         return float(v)
@@ -130,6 +131,62 @@ PPV_DEFAULT = [
      "dreviny": "dub zimný, hrab obyčajný, lipa malolistá, javor poľný, čerešňa vtáčia; kry lieska, svíb, hloh"},
 ]
 
+# PPV presets for different terrain types (selected by elevation and slope if ppv not explicitly set)
+PPV_LOWLAND = [
+    {"kod": "Al", "nazov": "Jelšové lesy na nivách podhorských a horských vodných tokov", "farba": "#5b9bd5", "pravidlo": "niva",
+     "ig_rajony": ["Fh", "P"], "dreviny": "jelša lepkavá a sivá, vŕba krehká, jaseň štíhly"},
+    {"kod": "Opl", "nazov": "Pozemky využívané na produkciu energie a priemysel", "farba": "#aaaaaa", "pravidlo": "ostatne",
+     "dreviny": "bez stromov"},
+    {"kod": "C", "nazov": "Dubovo-habríkové lesy nížin", "farba": "#c9d957", "pravidlo": "ostatne",
+     "dreviny": "dub letný, dub zimný, habrik, lipa, hrab"},
+]
+
+PPV_HIGHLAND = [
+    {"kod": "Al", "nazov": "Jelšové lesy na nivách podhorských a horských vodných tokov", "farba": "#5b9bd5", "pravidlo": "niva",
+     "ig_rajony": ["Fh", "P"], "dreviny": "jelša lepkavá a sivá, vŕba krehká, jaseň štíhly"},
+    {"kod": "Fs", "nazov": "Podhorské bukové lesy", "farba": "#3f8f5a", "pravidlo": "nad", "vyska": 500,
+     "dreviny": "buk lesný, dub zimný, hrab, javor horský, smrek"},
+    {"kod": "Fms", "nazov": "Horské ihličnaté lesy", "farba": "#1f5a3f", "pravidlo": "nad", "vyska": 800,
+     "dreviny": "smrek obyčajný, pichľavá jedľa, borovica horská, javor horský, vrba alpínska"},
+]
+
+PPV_MOUNTAIN = [
+    {"kod": "Al", "nazov": "Jelšové lesy na nivách podhorských a horských vodných tokov", "farba": "#5b9bd5", "pravidlo": "niva",
+     "ig_rajony": ["Fh", "P"], "dreviny": "jelša lepkavá a sivá, vŕba krehká, jaseň štíhly"},
+    {"kod": "Fms", "nazov": "Horské ihličnaté lesy", "farba": "#1f5a3f", "pravidlo": "nad", "vyska": 600,
+     "dreviny": "smrek obyčajný, pichľavá jedľa, borovica horská, javor horský"},
+    {"kod": "Fs", "nazov": "Horská trávna zväčša otvorená spoločenstva (trávna tundra, kroviny)", "farba": "#d4d490", "pravidlo": "nad", "vyska": 1400,
+     "dreviny": "bez stromov alebo karpatský rododendrón, baza"},
+]
+
 
 def ppv_rules():
-    return [dict(r) for r in (cfg("ppv") or PPV_DEFAULT)]
+    if cfg("ppv"):
+        return [dict(r) for r in cfg("ppv")]
+    
+    # auto-detect preset by elevation of obvod extent
+    if EXT:
+        # Height at center of obvod is roughly the average elevation
+        from osgeo import gdal
+        dmr_path = os.path.join(RAST, "dmr_obvod.tif")
+        if os.path.exists(dmr_path):
+            ds = gdal.Open(dmr_path)
+            if ds:
+                band = ds.GetRasterBand(1)
+                data = band.ReadAsArray()
+                if data is not None and data.size > 0:
+                    # Get median height (robust to NoData)
+                    heights = data[data > 0]
+                    if len(heights) > 0:
+                        med_height = float(np.median(heights))
+                        ds = None
+                        # Select preset
+                        if med_height < 300:
+                            return [dict(r) for r in PPV_LOWLAND]
+                        elif med_height > 1000:
+                            return [dict(r) for r in PPV_MOUNTAIN]
+                        elif med_height > 500:
+                            return [dict(r) for r in PPV_HIGHLAND]
+                ds = None
+    
+    return [dict(r) for r in PPV_DEFAULT]

@@ -60,7 +60,7 @@ def a3a():
     d = dict(zmin="%d" % z.min(), zmax="%d" % z.max(), zmed="%d" % np.median(z), bpv=ha(bpv_offset()))
     s.notes = NOTE("A_UM-3a", ["Nadmorská výška obvodu %s – %s m n. m. Bpv (medián %s m)." % (d["zmin"], d["zmax"], d["zmed"]),
                                "Výšky Bpv = elipsoidická výška DMR 5.0 (ETRS89) − %s m (kvázigeoid," % d["bpv"],
-                               "odhad z kót OSM – scripts/bpv_offset.py); presnosť prepočtu cca ± 1 – 2 m."], **d)
+                               "oficiálny model DVRM05, GKÚ – scripts/bpv_offset.py)."], **d)
     s.source = SRC("A_UM-3a", "DMR 5.0 © ÚGKK SR (INSPIRE WCS), prevzorkované na 10 m, prepočet do Bpv; tieňovaný reliéf (gdal hillshade).")
     s.render("x")
 

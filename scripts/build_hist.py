@@ -28,9 +28,12 @@ HOUSES = cfg("historia.domy_px") or []
 if HOUSES:
     hz = QgsGeometry.unaryUnion([QgsGeometry.fromPointXY(QgsPointXY(X0 + x * S, Y1 - y * S)).buffer(30, 8) for x, y in HOUSES])
     zast = zast.combine(hz) if not zast.isEmpty() else hz
+
+# Note: VM 1 code 9 (water bodies, including modern reservoirs) is excluded here.
+# Modern reservoirs (e.g. Oravská priehrada) should not appear as historical water (1876–1884).
 if not BV:
-    # no traced channel: present streams wider than 1 m (VM 1) are taken as the historical water network
-    bv = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("vm1").getFeatures() if f["kod"] in (9, 10)])
+    # no traced channel: present streams from VM 1 (only code 10 for waterways, not 9 for water bodies/reservoirs)
+    bv = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("vm1").getFeatures() if f["kod"] == 10])
 hv = QgsVectorLayer("MultiPolygon?crs=EPSG:5514&field=kat:string&field=vymera_ha:double", "hist_vyuzitie", "memory")
 done = QgsGeometry()
 def add(kat, g):
@@ -50,7 +53,7 @@ save(hv, "hist_vyuzitie")
 A = {}
 for f in hv.getFeatures(): A[f["kat"]] = A.get(f["kat"], 0) + f["vymera_ha"]
 print({k: round(v, 1) for k, v in A.items()}, "sum", round(sum(A.values()), 2))
-
+# я тебя вижу, что ты тут делаешь
 cur = {}
 for f in gpkg_layer("vm1").getFeatures():
     k = f["kod"]

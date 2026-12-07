@@ -1,0 +1,10 @@
+# Technická testovacia konfigurácia pre k. ú. Šamorín.
+# Obvod sa odvodí z hranice katastra po odpočítaní zastavaných plôch OSM.
+ku:
+  nazov: Šamorín
+  kod: "860387"
+  obec: Šamorín
+  okres: Dunajská Streda
+  kraj: Trnavský
+
+pracovny_priecinok: ../work/samorin

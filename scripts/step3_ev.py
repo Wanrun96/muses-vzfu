@@ -23,8 +23,14 @@ RUSES = cfg("ruses.skratka", "RÚSES")
 ops = {f["kod"]: f.geometry() for f in gpkg_layer("opatrenia").getFeatures()}
 ipn = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("interakcne").getFeatures() if f["stav"] != "existujúci"])
 
+def nullable_attribute(feature, name):
+    value = feature[name]
+    is_null = getattr(value, "isNull", None)
+    return None if value is None or (callable(is_null) and is_null()) else value
+
 els = [(f["kod"], f["nazov"], f["stav"], None, None, f["popis"], f.geometry()) for f in gpkg_layer("biocentra").getFeatures()] + \
-      [(f["kod"], f["nazov"], f["stav"], f["dlzka_m"], f["sirka_m"], "", f.geometry()) for f in gpkg_layer("biokoridory").getFeatures()]
+      [(f["kod"], f["nazov"], f["stav"], nullable_attribute(f, "dlzka_m"),
+        nullable_attribute(f, "sirka_m"), "", f.geometry()) for f in gpkg_layer("biokoridory").getFeatures()]
 def comp(g, items):
     c = collections.Counter()
     for k, gg in items:
