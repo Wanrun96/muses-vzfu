@@ -97,6 +97,32 @@ class SheetRenderingTests(unittest.TestCase):
             self.assertEqual(report["checks"][name], "passed", name)
         self.assertTrue(all(QgsProject.instance().mapLayer(i) is None for i in owned))
 
+    def test_legend_is_drawn_above_panel_boxes(self):
+        from qgis.core import QgsLayoutItemLegend, QgsLayoutItemShape
+
+        with tempfile.TemporaryDirectory() as directory:
+            engine = self.engine(directory)
+            built = {}
+            build = engine.renderer.build
+
+            def capture(*args, **kwargs):
+                built["layout"] = build(*args, **kwargs)
+                return built["layout"]
+
+            engine.renderer.build = capture
+            self.sheet(engine).render("stacking")
+            items = built["layout"].layout.items()
+            legend = next(i for i in items if isinstance(i, QgsLayoutItemLegend))
+            box = legend.sceneBoundingRect()
+            covering = [
+                item
+                for item in items
+                if isinstance(item, QgsLayoutItemShape)
+                and item.zValue() > legend.zValue()
+                and item.sceneBoundingRect().intersects(box)
+            ]
+        self.assertEqual(covering, [])
+
     def test_failed_build_releases_layers_and_writes_nothing(self):
         from qgis.core import QgsProject
 

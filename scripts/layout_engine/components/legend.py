@@ -129,6 +129,10 @@ class LegendComponent:
     ) -> float:
         """Place the legend; return the top of the notes block under it."""
         legend, legend_rect = session.legend, candidate.legend_rect
+        # The legend is created before the candidate is known (it must be
+        # measured), so the opaque panel boxes are added after it. Raise it
+        # above them or it is drawn hidden under the white panel background.
+        session.layout.moveItemToTop(legend)
         legend.setColumnCount(candidate.legend_columns)
         legend.attemptMove(QgsLayoutPoint(legend_rect.x, legend_rect.y))
         legend.adjustBoxSize()
