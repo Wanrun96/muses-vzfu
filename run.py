@@ -11,7 +11,7 @@ Skripty zo scripts/ sa spúšťajú v samostatných procesoch s vlastnou inicial
 Chyba v príprave obvodu alebo vstupných vrstiev zastaví nadväzujúce spracovanie.
 Výstup: <pracovny_priecinok>/mapy, tabulky, data; log v <pracovny_priecinok>/log/.
 """
-import argparse, os, subprocess, sys, time
+import argparse, glob, os, shutil, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 SCR = os.path.join(REPO, "scripts")
@@ -39,23 +39,32 @@ def qgis_root():
     return os.environ.get("QGIS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
 
 
+def find_grass():
+    """GRASS z inštalácie QGIS (Windows: bin/grass*.bat) alebo z PATH (Linux: grass)."""
+    if os.name == "nt":
+        g = os.path.join(qgis_root(), "bin", "grass85.bat")
+        if os.path.exists(g):
+            return g
+        g = sorted(glob.glob(os.path.join(qgis_root(), "bin", "grass*.bat")))
+        return g[0] if g else None
+    g = sorted(glob.glob(os.path.join(qgis_root(), "bin", "grass*")))
+    return g[0] if g else shutil.which("grass")
+
+
 def run_script(script, env, log, language="sk"):
     if script.startswith("@grass "):
-        grass = os.path.join(qgis_root(), "bin", "grass85.bat")
-        if not os.path.exists(grass):
-            import glob
-            g = sorted(glob.glob(os.path.join(qgis_root(), "bin", "grass*.bat")))
-            grass = g[0] if g else None
+        grass = find_grass()
         if not grass:
             print(cli_text("grass_missing", language)); return 1
-        cmd = [grass, "--tmp-project", "EPSG:5514", "--exec", "python", os.path.join(SCR, script.split()[1])]
+        py = "python" if os.name == "nt" else "python3"
+        cmd = [grass, "--tmp-project", "EPSG:5514", "--exec", py, os.path.join(SCR, script.split()[1])]
     else:
         cmd = [sys.executable, os.path.join(SCR, script)]
     t0 = time.time()
     with open(log, "a", encoding="utf8") as lf:
         lf.write("\n===== %s  %s\n" % (time.strftime("%H:%M:%S"), " ".join(cmd)))
         lf.flush()
-        p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT, shell=script.startswith("@grass"))
+        p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT, shell=os.name == "nt" and script.startswith("@grass"))
     print("  %-18s %s  (%.0f s)" % (script.replace("@grass ", ""), "OK" if p.returncode == 0 else cli_text("error_status", language, code=p.returncode), time.time() - t0))
     return p.returncode
 
