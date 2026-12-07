@@ -6,10 +6,10 @@
 # Only an approximation of the real obvod – for a real project use the boundary from the assignment / OÚ PLO.
 import os, sys, json, urllib.parse
 sys.path.insert(0, os.path.dirname(__file__))
-from site_cfg import SITE, KU, ROOT, RAW, SRC_OBVOD, cfg
+from site_cfg import SITE, KU, ROOT, RAW, SRC_OBVOD, cfg, qgis_paths
 from fetch import get
 from qgis.core import *
-QgsApplication.setPrefixPath(os.path.join(os.environ.get("QGIS_ROOT") or cfg("qgis", r"C:\Program Files\QGIS 4.2.3"), "apps", "qgis"), True)
+QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
 CRS = QgsCoordinateReferenceSystem("EPSG:5514")
 

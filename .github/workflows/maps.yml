@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+# Celé spracovanie MÚSES + VZFU na serveroch GitHub (QGIS 4.2.3 + GRASS v Docker kontajneri).
+# Spustenie: Actions -> Mapy MÚSES a VZFU -> Run workflow. Výsledok: ZIP na stránke behu (Artifacts).
+name: Mapy MÚSES a VZFU
+
+on:
+  workflow_dispatch:
+    inputs:
+      kod:
+        description: "Kód k. ú. (6 číslic, napr. 838039)"
+        required: false
+      nazov:
+        description: "Názov k. ú. presne podľa katastra (napr. Modra)"
+        required: false
+      obec:
+        description: "Obec (prázdne = názov k. ú.)"
+        required: false
+      okres:
+        description: "Okres (povinné pri zadaní kódu)"
+        required: false
+      kraj:
+        description: "Kraj (povinné pri zadaní kódu, napr. Bratislavský)"
+        required: false
+      autor:
+        description: "Autor na mapách"
+        required: false
+      site:
+        description: "Alebo existujúca konfigurácia zo sites/ (napr. modra) – potom sa polia vyššie ignorujú"
+        required: false
+      lang:
+        description: "Jazyk výpisov"
+        type: choice
+        options: [sk, en]
+        default: sk
+  push:   # DOČASNE – skúšobný beh pre Modru
+    branches: [github-actions]
+
+permissions:
+  contents: read
+
+jobs:
+  maps:
+    name: Mapy ${{ inputs.site || inputs.nazov || 'modra' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    container:
+      image: qgis/qgis:4.2.3
+    env:
+      QT_QPA_PLATFORM: offscreen
+      XDG_RUNTIME_DIR: /tmp/runtime-root
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Doplnkové balíky (GRASS, Python knižnice, písma)
+        run: |
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            python3-yaml python3-numpy python3-scipy python3-pil fonts-liberation zip > /dev/null
+          command -v grass >/dev/null || apt-get install -y -qq --no-install-recommends grass > /dev/null
+          fc-cache -f > /dev/null
+
+      - name: Prostredie
+        run: |
+          python3 --version
+          python3 -c "from qgis.core import Qgis; print('QGIS', Qgis.version())"
+          grass --version | head -1
+          fc-match Arial
+
+      - name: Konfigurácia územia
+        id: site
+        env:
+          SITE: ${{ inputs.site }}
+          KU_KOD: ${{ inputs.kod }}
+          KU_NAZOV: ${{ inputs.nazov }}
+          KU_OBEC: ${{ inputs.obec }}
+          KU_OKRES: ${{ inputs.okres }}
+          KU_KRAJ: ${{ inputs.kraj }}
+          AUTOR: ${{ inputs.autor }}
+        run: |
+          name=$(python3 tools/site_from_inputs.py)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "### Konfigurácia sites/$name.yaml" >> "$GITHUB_STEP_SUMMARY"
+          { echo '```yaml'; grep -v '^\s*#' "sites/$name.yaml" | sed '/^\s*$/d' | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Spracovanie (približne 1 hodina)
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+          LANG_CLI: ${{ inputs.lang || 'sk' }}
+        run: python3 run.py --site "$SITE" --lang "$LANG_CLI"
+
+      - name: Balík výsledkov
+        if: always() && steps.site.outputs.name != ''
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+        run: |
+          work=$(python3 -c "import os,sys; os.environ['KP_SITE']=sys.argv[1]; sys.path.insert(0,'scripts'); import site_cfg; print(site_cfg.ROOT)" "$SITE")
+          mkdir -p out
+          cd "$work"
+          zip -qr "$GITHUB_WORKSPACE/out/vysledky.zip" mapy tabulky log $(ls data/*.gpkg 2>/dev/null | grep -v zbgis_wms) || true
+          echo "### Výsledky" >> "$GITHUB_STEP_SUMMARY"
+          echo "Mapové listy PDF: $(find mapy -name '*.pdf' | wc -l), náhľady PNG: $(find mapy -name '*.png' | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Súbor na stiahnutie je nižšie v časti **Artifacts**." >> "$GITHUB_STEP_SUMMARY"
+          tail -n 60 log/run_*.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.site.outputs.name != ''
+        with:
+          name: mapy-${{ steps.site.outputs.name }}
+          path: out/vysledky.zip
+          retention-days: 30
+          if-no-files-found: warn

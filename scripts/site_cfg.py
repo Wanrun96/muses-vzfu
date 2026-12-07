@@ -45,6 +45,15 @@ def cfg(key, default=None):
     return v
 
 
+def qgis_paths():
+    """(prefix, plugins) pre QgsApplication: inštalácia QGIS pre Windows (apps/qgis) alebo Linux (/usr)."""
+    root = os.environ.get("QGIS_ROOT") or cfg("qgis") or (r"C:\Program Files\QGIS 4.2.3" if os.name == "nt" else "/usr")
+    if os.path.isdir(os.path.join(root, "apps", "qgis")) or os.name == "nt":
+        prefix = os.path.join(root, "apps", "qgis")
+        return prefix, os.path.join(prefix, "python", "plugins")
+    return root, os.path.join(root, "share", "qgis", "python", "plugins")
+
+
 KU = SITE["ku"]
 ROOT = SITE["_work"]
 RAW = os.path.join(ROOT, "data", "raw")

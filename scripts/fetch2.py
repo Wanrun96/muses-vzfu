@@ -4,10 +4,10 @@
 import os, sys, json, urllib.request, urllib.parse, time
 sys.path.insert(0, os.path.dirname(__file__))
 from fetch import get, RAW, X0, Y0, X1, Y1
-from site_cfg import DMR_EXT, cfg
+from site_cfg import DMR_EXT, cfg, qgis_paths
 from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem as CRS, QgsProject, QgsRectangle, QgsApplication
 
-QgsApplication.setPrefixPath(os.path.join(os.environ.get("QGIS_ROOT") or cfg("qgis", r"C:\Program Files\QGIS 4.2.3"), "apps", "qgis"), True)
+QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
 def tr(rect, dst):
     t = QgsCoordinateTransform(CRS("EPSG:5514"), CRS(dst), QgsProject.instance())

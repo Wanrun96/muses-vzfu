@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # QGIS bez grafického rozhrania + nastavenia územia. Skripty pipeline robia `from common import *`.
 import os, sys
-from site_cfg import *          # SITE, cfg(), ROOT, RAW, RAST, GPKG, OUT, TAB, SRC_OBVOD, EXT, BBOX, DMR_EXT, text(), fnum()
+from site_cfg import *          # SITE, cfg(), ROOT, RAW, RAST, GPKG, OUT, TAB, SRC_OBVOD, EXT, BBOX, DMR_EXT, text(), fnum(), qgis_paths()
 
-QGIS = os.environ.get("QGIS_ROOT") or cfg("qgis", r"C:\Program Files\QGIS 4.2.3")
+QGIS_PREFIX, QGIS_PLUGINS = qgis_paths()
 
 from qgis.core import *
-QgsApplication.setPrefixPath(os.path.join(QGIS, "apps", "qgis"), True)
+QgsApplication.setPrefixPath(QGIS_PREFIX, True)
 _app = QgsApplication([], False)
 _app.initQgis()
-sys.path.append(os.path.join(QGIS, "apps", "qgis", "python", "plugins"))
+sys.path.append(QGIS_PLUGINS)
 import processing
 from processing.core.Processing import Processing
 Processing.initialize()
