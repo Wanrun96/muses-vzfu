@@ -69,7 +69,9 @@ def line_sym(
     color: Any, width: float = 0.4, dash: Optional[str] = None, alpha: int = 255
 ) -> QgsLineSymbol:
     """Simple line; ``dash`` is None or a key of ``PEN_STYLES``."""
-    symbol = QgsLineSymbol.createSimple({"line_color": "0,0,0", "line_width": str(width)})
+    symbol = QgsLineSymbol.createSimple(
+        {"line_color": "0,0,0", "line_width": str(width)}
+    )
     symbol.symbolLayer(0).setColor(col(color, alpha))
     if dash:
         symbol.symbolLayer(0).setPenStyle(PEN_STYLES[dash])

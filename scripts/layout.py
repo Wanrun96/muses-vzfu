@@ -72,6 +72,10 @@ from layout_engine.styling.symbols import (  # noqa: F401 (public API)
     single,
 )
 from layout_engine.text import wrap_legend_label
+from layout_engine.export.manager import ExportManager
+from layout_engine.export.paths import resolve_output_paths
+from layout_engine.export.pdf import write_pdf
+from layout_engine.export.png import write_png
 
 KU_KOD = KU["kod"]  # filled from katastre layer at runtime if available
 PAGE_W, PAGE_H = 420, 297
@@ -102,6 +106,7 @@ def _take_sheet_overrides():
 
 
 _LAYER_SOURCE = LayerSource(GPKG, ZBGIS_GPKG)
+_EXPORTER = ExportManager(write_pdf, write_png)
 wrap = wrap_legend_label
 
 
@@ -753,86 +758,16 @@ class Sheet:
                     "final layout failed validation: %s" % "; ".join(final_issues)
                 )
 
-            output_name = self.output_filename or fname
-            relative_name = Path(output_name)
-            if relative_name.is_absolute() or ".." in relative_name.parts:
-                raise LayoutExportError("output name must stay inside the map directory")
-            pdf_path = Path(OUT) / relative_name.with_suffix(".pdf")
-            png_path = Path(OUT) / "nahlad" / relative_name.with_suffix(".png")
-            report_path = Path(OUT) / relative_name.with_suffix(".layout.json")
-            pdf_path.parent.mkdir(parents=True, exist_ok=True)
-            png_path.parent.mkdir(parents=True, exist_ok=True)
-            temporary_pdf = pdf_path.with_name(
-                pdf_path.stem + ".tmp" + pdf_path.suffix
+            paths = resolve_output_paths(OUT, self.output_filename or fname)
+            exports = _EXPORTER.export(
+                layout,
+                paths,
+                (page_width, page_height),
+                config.pdf_dpi,
+                config.png_dpi,
             )
-            temporary_png = png_path.with_name(
-                png_path.stem + ".tmp" + png_path.suffix
-            )
-            exports_valid = False
-            try:
-                pdf_settings = QgsLayoutExporter.PdfExportSettings()
-                pdf_settings.dpi = config.pdf_dpi
-                pdf_settings.rasterizeWholeImage = False
-                pdf_result = QgsLayoutExporter(layout).exportToPdf(
-                    str(temporary_pdf), pdf_settings
-                )
-                if pdf_result != QgsLayoutExporter.Success:
-                    raise LayoutExportError(
-                        "PDF export failed for %s (status %s)"
-                        % (pdf_path, pdf_result)
-                    )
-                if not temporary_pdf.is_file() or temporary_pdf.stat().st_size == 0:
-                    raise LayoutExportError(
-                        "PDF export produced an invalid file: %s" % pdf_path
-                    )
-                with temporary_pdf.open("rb") as pdf_file:
-                    pdf_header = pdf_file.read(5)
-                if pdf_header != b"%PDF-":
-                    raise LayoutExportError(
-                        "PDF export produced an invalid file: %s" % pdf_path
-                    )
-
-                image_settings = QgsLayoutExporter.ImageExportSettings()
-                image_settings.dpi = config.png_dpi
-                image_result = QgsLayoutExporter(layout).exportToImage(
-                    str(temporary_png), image_settings
-                )
-                if image_result != QgsLayoutExporter.Success:
-                    raise LayoutExportError(
-                        "PNG export failed for %s (status %s)"
-                        % (png_path, image_result)
-                    )
-                with temporary_png.open("rb") as image_file:
-                    png_header = image_file.read(24)
-                if (
-                    len(png_header) != 24
-                    or png_header[:8] != b"\x89PNG\r\n\x1a\n"
-                    or temporary_png.stat().st_size == 0
-                ):
-                    raise LayoutExportError(
-                        "PNG export produced an invalid file: %s" % png_path
-                    )
-                image_width, image_height = struct.unpack(">II", png_header[16:24])
-                expected_width = round(page_width * config.png_dpi / 25.4)
-                expected_height = round(page_height * config.png_dpi / 25.4)
-                if (
-                    abs(image_width - expected_width) > expected_width * 0.02
-                    or abs(image_height - expected_height) > expected_height * 0.02
-                ):
-                    raise LayoutExportError(
-                        "PNG dimensions do not match the selected A3 page: %s x %s"
-                        % (image_width, image_height)
-                    )
-
-                temporary_pdf.replace(pdf_path)
-                temporary_png.replace(png_path)
-                exports_valid = True
-            finally:
-                if not exports_valid:
-                    if temporary_pdf.exists():
-                        temporary_pdf.unlink()
-                    if temporary_png.exists():
-                        temporary_png.unlink()
+            pdf_path, png_path = exports.pdf_path, exports.png_path
+            report_path = paths.report
 
             report = build_layout_report(
                 candidate,
