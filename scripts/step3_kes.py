@@ -101,6 +101,7 @@ with open(os.path.join(ROOT, "tabulky", "KES.csv"), "w", newline="", encoding="u
     w.writerow(["kód VM 1", "kategória SKŠ", "výmera (ha)", "stupeň ES (S)", "S × p"])
     for k in sorted(S):
         if cur[k] > 0.005:
+            # TODO (FIX-3.8): generate forest type description from PPV instead of hardcoded text
             nm = NAMES.get(k, "") + (" – listnaté a zmiešané s prevahou listnáčov" if k == 5 else "")
             w.writerow([k, nm, round(cur[k], 2), S[k], round(S[k] * cur[k], 2)])
         if k == 5 and ih_ha > 0: w.writerow(["5i", "Lesné pozemky – porasty s prevahou ihličnanov (ortofoto, overiť v LHP)", round(ih_ha, 2), 3, round(3 * ih_ha, 2)])

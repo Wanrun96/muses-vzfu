@@ -18,6 +18,20 @@ def U(gs):
     return QgsGeometry.unaryUnion(gs) if gs else QgsGeometry()
 
 
+def roman(n):
+    """Convert integer to Roman numerals"""
+    val = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    syms = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+    roman_num = ""
+    i = 0
+    while n > 0:
+        for _ in range(n // val[i]):
+            roman_num += syms[i]
+            n -= val[i]
+        i += 1
+    return roman_num
+
+
 def parts(g):
     return [p for p in g.asGeometryCollection() if not p.isEmpty()] if not g.isEmpty() else []
 
@@ -95,16 +109,26 @@ json.dump(PPV, open(os.path.join(ROOT, "data", "ppv_classes.json"), "w", encodin
 print("PPV", {f["kod"]: round(f["vymera_ha"], 1) for f in ppv.getFeatures()})
 
 # ---- miestne názvy z bodov OSM, overenie podľa ZM SR
-TOPO = [(f["name"], f.geometry().asPoint().x(), f.geometry().asPoint().y()) for f in gpkg_layer("osm_places").getFeatures()
+TOPO = [(f["name"], f.geometry().asPoint().x(), f.geometry().asPoint().y(), f.geometry()) for f in gpkg_layer("osm_places").getFeatures()
         if f["type"] in ("locality", "hamlet") and f.geometry().distance(obv) < 300]
 used_names = {}
 
 
 def toponym(g):
     c = g.pointOnSurface().asPoint()
-    nm = min(TOPO, key=lambda t: (t[1] - c.x()) ** 2 + (t[2] - c.y()) ** 2)[0]
-    used_names[nm] = used_names.get(nm, 0) + 1
-    return nm if used_names[nm] == 1 else "%s %s" % (nm, "I" * used_names[nm])
+    if not TOPO:
+        return "neznámy názov"
+    # Find nearest toponym
+    nearest = min(TOPO, key=lambda t: (t[1] - c.x()) ** 2 + (t[2] - c.y()) ** 2)
+    nm, x, y, geom = nearest
+    # Only accept if within obvod (don't cross border into other countries)
+    dist_to_border = geom.distance(obv)
+    if dist_to_border > 500:  # > 500 m from obvod = likely outside SR
+        nm = None
+    if nm:
+        used_names[nm] = used_names.get(nm, 0) + 1
+        return nm if used_names[nm] == 1 else "%s %s" % (nm, roman(used_names[nm]))
+    return "neznámy názov"
 
 
 # names of MBc: OSM locality points by default; names checked on ZM SR 1 : 10 000 go to sites/*.yaml (muses.mbc_nazvy)
@@ -138,6 +162,7 @@ for i, p in enumerate(cl, 1):
     else:
         st = "existujúce – funkčné"
     nm0 = toponym(p) if TOPO else "lokalita %d" % i
+    # TODO (FIX-3.8): generate description from PPV rules (dreviny) instead of hardcoded text
     addf(bc, g, ["MBc %d" % i, NAME_ZMSR.get("MBc %d" % i, nm0), st, g.area() / 1e4,
                  "lesík a NDV na vápencovom bradle" if lime_share > 0.4 else "lesík a NDV (dub, hrab, buk), lesné lemy"])
 print("biocentres", [(f["kod"], f["nazov"], round(f["vymera_ha"], 1)) for f in bc.getFeatures()])

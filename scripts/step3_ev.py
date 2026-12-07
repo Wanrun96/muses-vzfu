@@ -88,7 +88,8 @@ def auto(kod, e):
         op.append("ponechať odumreté drevo, odstraňovať invázne druhy")
         return ch, "; ".join(oh), "; ".join(op)
     # MBk
-    return ("%s – podhorský potok s brehovými porastmi v doline (%s), dĺžka v obvode %s km" % (e["nazov"], "; ".join(list(v)[:3]), f((e["dlzka"] or 0) / 1000, 2)),
+    # TODO (FIX-3.8): generate description from channel type and elevation instead of hardcoded "podhorský potok"
+    return ("%s – potok s brehovými porastmi v doline (%s), dĺžka v obvode %s km" % (e["nazov"], "; ".join(list(v)[:3]), f((e["dlzka"] or 0) / 1000, 2)),
             "chýbajúce brehové porasty na úsekoch, splachy z ornej pôdy a TTP, priepusty pod cestami",
             "doplnenie brehových porastov (%s), ochranný pás bez orby š. 10 m, zachovať prirodzené koryto" % DREV[PPV_NIVA])
 out = ["# !Príloha č. 1: Evidenčné listy prvkov MÚSES",
