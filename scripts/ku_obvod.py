@@ -7,7 +7,7 @@
 import os, sys, json, urllib.parse
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import SITE, KU, ROOT, RAW, SRC_OBVOD, cfg, qgis_paths
-from fetch import get
+from fetch import get, overpass_query
 from qgis.core import *
 QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
@@ -36,7 +36,7 @@ if not os.path.exists(out_lu):
     b = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
     ql = ('[out:json][timeout:300];(way["landuse"~"^(residential|commercial|retail|industrial|garages|construction)$"](%s);'
           'relation["landuse"~"^(residential|commercial|retail|industrial)$"](%s););out geom;' % (b, b))
-    open(out_lu, "wb").write(get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode(), timeout=600))
+    open(out_lu, "wb").write(overpass_query(ql))
 back = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsProject.instance())
 polys = []
 for e in json.load(open(out_lu, encoding="utf8"))["elements"]:

@@ -21,6 +21,26 @@ def get(url, data=None, tries=4, timeout=120):
             print("  retry", i, e); time.sleep(3)
     raise RuntimeError(url)
 
+# Overpass API: hlavný server a zrkadlá; ďalšie sa skúsi, keď predchádzajúci zlyhá (napr. 502/429).
+# Vlastný server: premenná prostredia OVERPASS_URL.
+OVERPASS = [u for u in [os.environ.get("OVERPASS_URL"),
+                        "https://overpass-api.de/api/interpreter",
+                        "https://overpass.private.coffee/api/interpreter",
+                        "https://overpass.kumi.systems/api/interpreter",
+                        "https://maps.mail.ru/osm/tools/overpass/api/interpreter"] if u]
+
+
+def overpass_query(ql, timeout=600):
+    """Výsledok dotazu Overpass QL (bytes) z prvého servera, ktorý odpovie."""
+    body = urllib.parse.urlencode({"data": ql}).encode()
+    for url in OVERPASS:
+        try:
+            return get(url, data=body, tries=2, timeout=timeout)
+        except RuntimeError:
+            print("  Overpass nedostupný:", url)
+    raise RuntimeError("Overpass: žiadny server neodpovedal")
+
+
 def arcgis(base, layer, name, buf=500, where="1=1", sr=5514, page=1000):
     out = os.path.join(RAW, name + ".geojson")
     if os.path.exists(out):

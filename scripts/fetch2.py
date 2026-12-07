@@ -3,7 +3,7 @@
 # DMR (WCS), cadastral zoning (WFS), OSM vectors, protected areas and peaks (Overpass)
 import os, sys, json, urllib.request, urllib.parse, time
 sys.path.insert(0, os.path.dirname(__file__))
-from fetch import get, RAW, X0, Y0, X1, Y1
+from fetch import get, overpass_query, RAW, X0, Y0, X1, Y1
 from site_cfg import DMR_EXT, cfg, qgis_paths
 from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem as CRS, QgsProject, QgsRectangle, QgsApplication
 
@@ -67,7 +67,7 @@ if "osm" in what:
  way["amenity"="grave_yard"]({bb});
 );
 out geom;"""
-        data = get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode(), timeout=600)
+        data = overpass_query(ql)
         open(out, "wb").write(data); print("osm bytes", len(data))
 
 def overpass(name, body, buf=9000):
@@ -76,7 +76,7 @@ def overpass(name, body, buf=9000):
     r = tr(QgsRectangle(X0 - buf, Y0 - buf, X1 + buf, Y1 + buf), "EPSG:4326")
     bb = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
     ql = "[out:json][timeout:300];\n(\n%s\n);\nout geom;" % body.replace("{bb}", bb)
-    data = get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode(), timeout=600)
+    data = overpass_query(ql)
     open(out, "wb").write(data); print(name, "bytes", len(data))
 
 if "prot" in what:   # chránené územia a Natura 2000 podľa OSM
