@@ -40,8 +40,6 @@ on:
         type: choice
         options: [sk, en]
         default: sk
-  push:   # DOČASNE – skúšobný beh pre Modru
-    branches: [github-actions]
 
 permissions:
   contents: read
@@ -173,7 +171,7 @@ jobs:
           key: raw-${{ steps.site.outputs.name }}-${{ github.run_id }}
           restore-keys: raw-${{ steps.site.outputs.name }}-
 
-      - name: Spracovanie (približne 1 hodina)
+      - name: Spracovanie (približne 45 minút)
         if: inputs.len_test != true
         env:
           SITE: ${{ steps.site.outputs.name }}
