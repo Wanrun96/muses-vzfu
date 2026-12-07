@@ -53,9 +53,7 @@ class PathTests(unittest.TestCase):
     def test_paths_follow_existing_directory_structure(self):
         paths = resolve_output_paths("/out", "VZFU/A_UM_1_sirsie_vztahy")
         self.assertEqual(paths.pdf, Path("/out/VZFU/A_UM_1_sirsie_vztahy.pdf"))
-        self.assertEqual(
-            paths.png, Path("/out/nahlad/VZFU/A_UM_1_sirsie_vztahy.png")
-        )
+        self.assertEqual(paths.png, Path("/out/nahlad/VZFU/A_UM_1_sirsie_vztahy.png"))
         self.assertEqual(
             paths.report, Path("/out/VZFU/A_UM_1_sirsie_vztahy.layout.json")
         )

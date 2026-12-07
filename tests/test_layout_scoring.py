@@ -23,9 +23,7 @@ class ScoringTests(unittest.TestCase):
 
     def test_more_legend_columns_reduce_readability(self):
         config = LayoutConfig()
-        self.assertGreater(
-            legend_readability(config, 1), legend_readability(config, 3)
-        )
+        self.assertGreater(legend_readability(config, 1), legend_readability(config, 3))
 
     def test_scores_are_bounded_by_weight_sum(self):
         config = LayoutConfig()
