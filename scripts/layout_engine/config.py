@@ -1,15 +1,37 @@
-"""Parsing and validation for the optional ``layout`` site YAML section."""
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+"""Parsing and validation for the optional ``layout`` site YAML section.
+
+Sections are validated in a fixed order so the first reported error for a
+given input stays stable.
+"""
 
 from __future__ import annotations
 
 import math
-from typing import Any, Mapping
+from typing import Any, Dict, Mapping, Tuple
 
 from .exceptions import LayoutConfigurationError
 from .models import LayoutConfig, Orientation, Template
 
+SECTIONS = ("page", "templates", "map", "scale", "legend", "scoring", "export")
+DEFAULT_TEMPLATES = ["classic", "horizontal", "vertical"]
+DEFAULT_SCALES = [1000, 2000, 5000, 10000, 15000, 20000, 25000, 50000, 75000,
+                  100000, 150000, 200000]  # fmt: skip
+SCORING_DEFAULTS = (
+    ("territory_size", 0.30),
+    ("space_efficiency", 0.25),
+    ("readability", 0.15),
+    ("map_area", 0.15),
+    ("series_consistency", 0.10),
+    ("visual_balance", 0.05),
+)
+MINIMUM_LEGEND_FONT_PT = 7
 
-def _number(section: Mapping[str, Any], key: str, default: float) -> float:
+Section = Mapping[str, Any]
+
+
+def _number(section: Section, key: str, default: float) -> float:
     value = section.get(key, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise LayoutConfigurationError("layout.%s must be a number" % key)
@@ -29,32 +51,19 @@ def _template(value: Any, field: str) -> Template:
         )
 
 
-def parse_layout_config(value: Any = None) -> LayoutConfig:
-    """Validate a site's ``layout`` mapping and return typed engine options."""
+def _sections(value: Any) -> Dict[str, Section]:
     if value is None:
         value = {}
     if not isinstance(value, Mapping):
         raise LayoutConfigurationError("layout must be a YAML mapping")
-
-    page = value.get("page", {})
-    templates = value.get("templates", {})
-    map_options = value.get("map", {})
-    scale = value.get("scale", {})
-    legend = value.get("legend", {})
-    scoring = value.get("scoring", {})
-    export = value.get("export", {})
-    for key, section in (
-        ("page", page),
-        ("templates", templates),
-        ("map", map_options),
-        ("scale", scale),
-        ("legend", legend),
-        ("scoring", scoring),
-        ("export", export),
-    ):
-        if not isinstance(section, Mapping):
+    sections = {key: value.get(key, {}) for key in SECTIONS}
+    for key in SECTIONS:
+        if not isinstance(sections[key], Mapping):
             raise LayoutConfigurationError("layout.%s must be a YAML mapping" % key)
+    return sections
 
+
+def _page(page: Section) -> Dict[str, Any]:
     try:
         orientation = Orientation(page.get("orientation", "auto"))
     except (TypeError, ValueError):
@@ -64,10 +73,11 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
     page_format = page.get("format", "A3")
     if page_format != "A3":
         raise LayoutConfigurationError("layout.page.format must be A3")
+    return {"orientation": orientation, "page_format": page_format}
 
-    allowed = templates.get(
-        "allowed", ["classic", "horizontal", "vertical"]
-    )
+
+def _templates(templates: Section) -> Dict[str, Any]:
+    allowed = templates.get("allowed", DEFAULT_TEMPLATES)
     if not isinstance(allowed, (list, tuple)) or not allowed:
         raise LayoutConfigurationError(
             "layout.templates.allowed must be a non-empty list"
@@ -80,7 +90,10 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
             "layout.templates.allowed cannot include legacy; use templates.fallback"
         )
     fallback = _template(templates.get("fallback", "legacy"), "templates.fallback")
+    return {"allowed_templates": allowed_templates, "fallback_template": fallback}
 
+
+def _dimensions(page: Section, map_options: Section, legend: Section) -> Dict[str, Any]:
     margin = _number(page, "margin_mm", 8.0)
     gap = _number(page, "gap_mm", 4.0)
     padding = _number(map_options, "extent_padding", 0.04)
@@ -93,7 +106,7 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
         )
     if padding < 0 or padding >= 1:
         raise LayoutConfigurationError("layout.map.extent_padding must be in [0, 1)")
-    if font_size < 7:
+    if font_size < MINIMUM_LEGEND_FONT_PT:
         raise LayoutConfigurationError(
             "layout.legend.minimum_font_size cannot be below 7 pt"
         )
@@ -102,15 +115,19 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
             "layout.legend.font_size cannot be below minimum_font_size"
         )
     if target_area_ratio <= 0 or target_area_ratio > 1:
-        raise LayoutConfigurationError(
-            "layout.map.target_area_ratio must be in (0, 1]"
-        )
+        raise LayoutConfigurationError("layout.map.target_area_ratio must be in (0, 1]")
+    return {
+        "margin_mm": margin,
+        "gap_mm": gap,
+        "extent_padding": padding,
+        "min_legend_font_size": font_size,
+        "legend_font_size": preferred_font_size,
+        "target_area_ratio": target_area_ratio,
+    }
 
-    scales = scale.get(
-        "allowed",
-        [1000, 2000, 5000, 10000, 15000, 20000, 25000, 50000, 75000,
-         100000, 150000, 200000],
-    )
+
+def _scales(scale: Section) -> Tuple[int, ...]:
+    scales = scale.get("allowed", DEFAULT_SCALES)
     if not isinstance(scales, (list, tuple)) or not scales:
         raise LayoutConfigurationError("layout.scale.allowed must be a non-empty list")
     if any(
@@ -120,8 +137,10 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
         raise LayoutConfigurationError(
             "layout.scale.allowed must contain positive integer denominators"
         )
-    allowed_scales = tuple(sorted(set(scales)))
+    return tuple(sorted(set(scales)))
 
+
+def _max_columns(legend: Section) -> int:
     max_columns = legend.get("max_columns", 3)
     if isinstance(max_columns, bool) or not isinstance(max_columns, int):
         raise LayoutConfigurationError("layout.legend.max_columns must be an integer")
@@ -129,7 +148,10 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
         raise LayoutConfigurationError(
             "layout.legend.max_columns must be between 1 and 3"
         )
+    return max_columns
 
+
+def _dpi(export: Section) -> Dict[str, int]:
     pdf_dpi = export.get("pdf_dpi", 300)
     png_dpi = export.get("png_dpi", 110)
     if any(
@@ -139,51 +161,47 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
         raise LayoutConfigurationError(
             "layout.export.pdf_dpi and png_dpi must be positive integers"
         )
+    return {"pdf_dpi": pdf_dpi, "png_dpi": png_dpi}
 
-    weights = [
-        _number(scoring, name, default)
-        for name, default in (
-            ("territory_size", 0.30),
-            ("space_efficiency", 0.25),
-            ("readability", 0.15),
-            ("map_area", 0.15),
-            ("series_consistency", 0.10),
-            ("visual_balance", 0.05),
-        )
-    ]
+
+def _weights(scoring: Section) -> Dict[str, float]:
+    weights = [_number(scoring, name, default) for name, default in SCORING_DEFAULTS]
     if any(weight < 0 for weight in weights) or sum(weights) <= 0:
         raise LayoutConfigurationError(
             "layout.scoring weights must be non-negative with a positive sum"
         )
     total = sum(weights)
     normalized = [weight / total for weight in weights]
+    names = (
+        "territory_weight",
+        "space_weight",
+        "readability_weight",
+        "map_area_weight",
+        "series_weight",
+        "balance_weight",
+    )
+    return dict(zip(names, normalized))
 
+
+def _preferred_is_minimum(scale: Section) -> bool:
     preferred_minimum = scale.get("preferred_is_minimum", False)
     if not isinstance(preferred_minimum, bool):
         raise LayoutConfigurationError(
             "layout.scale.preferred_is_minimum must be a boolean"
         )
+    return preferred_minimum
 
-    return LayoutConfig(
-        page_format=page_format,
-        orientation=orientation,
-        allowed_templates=allowed_templates,
-        fallback_template=fallback,
-        margin_mm=margin,
-        gap_mm=gap,
-        extent_padding=padding,
-        preferred_scale_is_minimum=preferred_minimum,
-        target_area_ratio=target_area_ratio,
-        allowed_scales=allowed_scales,
-        min_legend_font_size=font_size,
-        legend_font_size=preferred_font_size,
-        max_legend_columns=max_columns,
-        pdf_dpi=pdf_dpi,
-        png_dpi=png_dpi,
-        territory_weight=normalized[0],
-        space_weight=normalized[1],
-        readability_weight=normalized[2],
-        map_area_weight=normalized[3],
-        series_weight=normalized[4],
-        balance_weight=normalized[5],
-    )
+
+def parse_layout_config(value: Any = None) -> LayoutConfig:
+    """Validate a site's ``layout`` mapping and return typed engine options."""
+    sections = _sections(value)
+    options: Dict[str, Any] = {}
+    options.update(_page(sections["page"]))
+    options.update(_templates(sections["templates"]))
+    options.update(_dimensions(sections["page"], sections["map"], sections["legend"]))
+    options["allowed_scales"] = _scales(sections["scale"])
+    options["max_legend_columns"] = _max_columns(sections["legend"])
+    options.update(_dpi(sections["export"]))
+    options.update(_weights(sections["scoring"]))
+    options["preferred_scale_is_minimum"] = _preferred_is_minimum(sections["scale"])
+    return LayoutConfig(**options)
