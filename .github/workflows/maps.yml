@@ -95,7 +95,13 @@ jobs:
             code=$(curl -s -o /dev/null -A muses-vzfu -w '%{http_code}' --connect-timeout 20 -m 90 "$url" || true)
             echo "$code  $url"
             echo "| $code | ${url%%\?*} |" >> /tmp/hosts.md
-            case "$code" in 2*|3*) ;; *) fail=1 ;; esac
+            case "$code" in
+              2*|3*) ;;
+              *) case "$url" in
+                   *overpass*) echo "::warning::Overpass (OSM) teraz odpovedá $code – skripty to skúsia znova." ;;
+                   *) fail=1 ;;
+                 esac ;;
+            esac
           done
           { echo "### Dostupnosť služieb"; echo "| HTTP | služba |"; echo "|---|---|"; cat /tmp/hosts.md; } >> "$GITHUB_STEP_SUMMARY"
           if [ $fail = 1 ]; then
