@@ -4,7 +4,8 @@
 
 from __future__ import annotations
 
-from typing import Optional, Sequence
+import math
+from typing import Optional, Sequence, Tuple
 
 from ..models import Rect
 
@@ -24,6 +25,10 @@ SCALE_BAR_SEGMENTS = {
     200000: 5000,
 }
 DEFAULT_SCALE_BAR_SEGMENT = 500
+SCALE_BAR_SEGMENT_COUNT = 4
+SCALE_BAR_MAX_MM = 80.0
+SCALE_BAR_MAX_FRAME_SHARE = 0.3
+NICE_STEPS = (1.0, 2.0, 2.5, 5.0)
 
 
 def required_scale(
@@ -48,6 +53,22 @@ def select_standard_scale(
 
 def scale_bar_segment(scale: int) -> int:
     return SCALE_BAR_SEGMENTS.get(scale, DEFAULT_SCALE_BAR_SEGMENT)
+
+
+def scale_bar_spec(scale: int, frame_width_mm: float) -> Tuple[float, int]:
+    """(segment length in metres, segment count) for a bar sized to the frame.
+
+    The bar is at most 80 mm and 30 % of the frame width; the segment is the
+    longest 1/2/2.5/5 x 10^n metres that keeps four segments within that.
+    """
+    max_length = min(SCALE_BAR_MAX_MM, frame_width_mm * SCALE_BAR_MAX_FRAME_SHARE)
+    limit_m = max_length / SCALE_BAR_SEGMENT_COUNT * scale / 1000.0
+    magnitude = 10.0 ** math.floor(math.log10(limit_m))
+    segment = max(
+        (step * magnitude for step in NICE_STEPS if step * magnitude <= limit_m),
+        default=magnitude,
+    )
+    return segment, SCALE_BAR_SEGMENT_COUNT
 
 
 def format_scale(scale: int) -> str:

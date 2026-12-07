@@ -50,4 +50,5 @@ class MapFrameComponent:
         for check in checks:
             if check.failed:
                 raise LayoutValidationError(check.details[0])
+        session.built.place(self.name, candidate.map_rect, "page")
         session.built.record(self.name)

@@ -8,11 +8,19 @@ into QGIS layout items.
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 
 from ..models import LayoutConfig, Rect, Template
+from ..text_fit import TextMetrics
 from . import horizontal, side_panel
-from .blocks import Align, HeaderText, TemplateGeometry, TextBlock
+from .blocks import (
+    Align,
+    HeaderText,
+    PanelInput,
+    PanelText,
+    TemplateGeometry,
+    TextBlock,
+)
 
 _GEOMETRY = {
     Template.CLASSIC: side_panel.classic_geometry,
@@ -23,14 +31,23 @@ _GEOMETRY = {
 
 
 def template_geometry(
-    template: Template, config: LayoutConfig, legend_width: float = 50.0
+    template: Template,
+    config: LayoutConfig,
+    legend_width: float = 50.0,
+    legend_height: Optional[float] = None,
+    panel: Optional[PanelInput] = None,
 ) -> TemplateGeometry:
-    """Fixed regions of ``template`` for a legend of the measured width."""
+    """Regions of ``template`` for a legend of the measured size.
+
+    With ``panel`` the header and information boxes (and the horizontal band)
+    are sized to their measured text; otherwise the fixed historical sizes
+    are used.
+    """
     try:
         build = _GEOMETRY[template]
     except KeyError:
         raise ValueError("unsupported template %s" % template) from None
-    return build(config, legend_width)
+    return build(config, legend_width, legend_height, panel)
 
 
 def _module(template: Template):
@@ -38,20 +55,29 @@ def _module(template: Template):
 
 
 def header_blocks(
-    template: Template, header: Rect, content: HeaderText
+    template: Template,
+    header: Rect,
+    content: HeaderText,
+    metrics: Optional[TextMetrics] = None,
 ) -> List[TextBlock]:
-    return _module(template).header_blocks(header, content)
+    return _module(template).header_blocks(header, content, metrics)
 
 
 def metadata_blocks(
-    template: Template, info: Rect, info_text: str, source: str
+    template: Template,
+    info: Rect,
+    info_text: str,
+    source: str,
+    metrics: Optional[TextMetrics] = None,
 ) -> List[TextBlock]:
-    return _module(template).metadata_blocks(info, info_text, source)
+    return _module(template).metadata_blocks(info, info_text, source, metrics)
 
 
 __all__ = [
     "Align",
     "HeaderText",
+    "PanelInput",
+    "PanelText",
     "TemplateGeometry",
     "TextBlock",
     "header_blocks",

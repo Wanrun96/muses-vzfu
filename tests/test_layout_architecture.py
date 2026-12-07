@@ -37,6 +37,7 @@ PURE_MODULES = (
     "layout_engine.sheet",
     "layout_engine.templates",
     "layout_engine.text",
+    "layout_engine.text_fit",
     "layout_engine.validation",
 )
 

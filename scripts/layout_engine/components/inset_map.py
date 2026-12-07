@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
-"""Optional locator inset in the upper-right corner of the main map."""
+"""Optional locator inset map inside the main map frame."""
 
 from __future__ import annotations
 
@@ -29,4 +29,5 @@ class InsetMapComponent:
         item.setFrameEnabled(True)
         item.setBackgroundColor(QColor("#ffffff"))
         session.factory.add(item)
+        session.built.place(self.name, placement, "map")
         session.built.record(self.name)

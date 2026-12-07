@@ -81,7 +81,13 @@ def report_warnings(candidate: LayoutCandidate, validation: ValidationResult) ->
     for check in validation.checks:
         if check.status == CheckStatus.NOT_CHECKED:
             warnings.extend(check.details or ("%s not checked" % check.name,))
+        elif check.name == "content_protection" and not check.failed:
+            warnings.extend(check.details)  # unavoidable coverage of content
     return warnings
+
+
+def _rounded(value: Any, digits: int = 4) -> Any:
+    return round(value, digits) if isinstance(value, float) else value
 
 
 def build_sheet_report(
@@ -102,6 +108,19 @@ def build_sheet_report(
     )
     report["legend_font_size"] = context.config.effective_legend_font_size
     report["territory_size_mm2"] = round(candidate.territory_size_mm2, 2)
+    # Printed territory relative to the map frame: what the reader actually
+    # sees of the study area, not only how large the frame is.
+    report["territory_frame_share"] = round(
+        candidate.territory_size_mm2 / candidate.map_rect.area, 4
+    )
+    diagnostics = validation.diagnostics
+    for key in ("panel_fill_ratio", "map_content_share"):
+        report[key] = _rounded(diagnostics.get(key))
+    report["decorations"] = dict(diagnostics.get("decorations", {}))
+    report["rejected_candidates"] = list(diagnostics.get("rejected_candidates", []))
+    report["failed_render_attempts"] = list(
+        diagnostics.get("failed_render_attempts", [])
+    )
     report["territory_clipped"] = _failed(validation, "territory_extent")
     report["legend_overflow"] = _failed(validation, "legend_fit")
     report["missing_required_elements"] = list(validation.missing_required_elements)

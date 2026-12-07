@@ -24,4 +24,5 @@ class NorthArrowComponent:
         arrow.setLinkedMap(session.map_item)
         arrow.setNorthMode(QgsLayoutItemPicture.GridNorth)
         session.factory.add(arrow)
+        session.built.place(self.name, placement, "map")
         session.built.record(self.name)

@@ -12,6 +12,7 @@ from .models import SheetConfig, SiteMetadata
 from .templates.blocks import HeaderText
 
 NOTE_CHARS_PER_LINE = 50
+NOTES_FONT_SIZE = 7
 NOTE_LINE_HEIGHT_MM = 3.4
 NOTES_BLOCK_PADDING_MM = 2.0
 

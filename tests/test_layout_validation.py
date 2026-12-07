@@ -84,7 +84,7 @@ class ValidatorTests(unittest.TestCase):
         self.assertTrue(result.passed)
         self.assertEqual(result.status, "passed")
         self.assertEqual(
-            result.check("auxiliary_overlap").status, CheckStatus.NOT_CHECKED
+            result.check("layout_overlap").status, CheckStatus.NOT_CHECKED
         )
         self.assertIsNone(result.invalid_overlaps)
 
@@ -102,7 +102,7 @@ class ValidatorTests(unittest.TestCase):
         result = LayoutValidator().validate(
             self.built(REQUIRED_ELEMENTS), candidate(), BOUNDS
         )
-        self.assertEqual(result.as_dict()["auxiliary_overlap"], "not_checked")
+        self.assertEqual(result.as_dict()["layout_overlap"], "not_checked")
 
 
 if __name__ == "__main__":

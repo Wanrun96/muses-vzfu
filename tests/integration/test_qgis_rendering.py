@@ -92,8 +92,16 @@ class SheetRenderingTests(unittest.TestCase):
         self.assertIs(report["territory_clipped"], False)
         self.assertIs(report["legend_overflow"], False)
         self.assertEqual(report["missing_required_elements"], [])
-        self.assertEqual(report["checks"]["auxiliary_overlap"], "not_checked")
-        for name in ("territory_extent", "map_scale", "legend_fit", "text_fit"):
+        self.assertEqual(report["invalid_overlaps"], 0)
+        self.assertEqual(report["overlap_validation"], "complete")
+        for name in (
+            "territory_extent",
+            "map_scale",
+            "legend_fit",
+            "text_fit",
+            "layout_overlap",
+            "content_protection",
+        ):
             self.assertEqual(report["checks"][name], "passed", name)
         self.assertTrue(all(QgsProject.instance().mapLayer(i) is None for i in owned))
 
@@ -122,6 +130,36 @@ class SheetRenderingTests(unittest.TestCase):
                 and item.sceneBoundingRect().intersects(box)
             ]
         self.assertEqual(covering, [])
+
+    def test_scale_bar_and_decorations_fit_their_boxes(self):
+        from qgis.core import QgsLayoutItemScaleBar, QgsLayoutItemShape
+
+        with tempfile.TemporaryDirectory() as directory:
+            engine = self.engine(directory)
+            built = {}
+            build = engine.renderer.build
+
+            def capture(*args, **kwargs):
+                built["layout"] = build(*args, **kwargs)
+                return built["layout"]
+
+            engine.renderer.build = capture
+            self.sheet(engine).render("decorations")
+            result = built["layout"]
+            items = result.layout.items()
+            bar = next(i for i in items if isinstance(i, QgsLayoutItemScaleBar))
+            bar_box = bar.sceneBoundingRect()
+            backgrounds = [
+                item.sceneBoundingRect()
+                for item in items
+                if isinstance(item, QgsLayoutItemShape)
+                and item.sceneBoundingRect().intersects(bar_box)
+                and item.sceneBoundingRect().width() < 150
+            ]
+        # The white background holds the whole bar, last distance label included.
+        self.assertTrue(any(box.contains(bar_box) for box in backgrounds))
+        self.assertEqual(set(result.decorations), {"north_arrow", "scale_bar"})
+        self.assertIsNotNone(result.content_share)
 
     def test_failed_build_releases_layers_and_writes_nothing(self):
         from qgis.core import QgsProject

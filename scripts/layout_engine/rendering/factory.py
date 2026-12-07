@@ -21,8 +21,9 @@ from ..exceptions import LayoutValidationError
 from ..models import Rect, TypographyConfig
 from ..styling.typography import qt_alignment, text_format
 from ..templates.blocks import TextBlock
-from ..text import wrap_to_box
+from ..text_fit import fit_text
 from ..validation.readability import text_fits
+from .text_metrics import LabelTextMetrics
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class LayoutItemFactory:
     def __init__(self, layout: Any, typography: TypographyConfig) -> None:
         self.layout = layout
         self.typography = typography
+        self.metrics = LabelTextMetrics(layout, typography.font_family)
         self.text_boxes_checked = 0
 
     def add(self, item: Any) -> Any:
@@ -75,7 +77,8 @@ class LayoutItemFactory:
         return self.add(item)
 
     def label(self, block: TextBlock) -> Any:
-        """Add a top-aligned label; raise if the text overflows its box by > 1 mm."""
+        """Add a top-aligned label wrapped by measured width; raise if the text
+        still overflows its box by more than 1 mm."""
         item = QgsLayoutItemLabel(self.layout)
         item.setTextFormat(
             text_format(
@@ -85,7 +88,16 @@ class LayoutItemFactory:
         item.setHAlign(qt_alignment(block.align))
         item.setVAlign(Qt.AlignmentFlag.AlignTop)
         place(item, block.rect)
-        item.setText(wrap_to_box(block.text, block.rect.width, block.size))
+        item.setText(
+            fit_text(
+                block.text,
+                block.rect.width,
+                block.size,
+                self.metrics,
+                block.bold,
+                block.italic,
+            )
+        )
         self.add(item)
         required = item.sizeForText()
         self.text_boxes_checked += 1

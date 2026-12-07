@@ -9,12 +9,13 @@ opaque values (typed ``Any``) so pure modules can depend on these types.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .models import (
     Bounds,
     CheckResult,
     LayoutConfig,
+    Rect,
     SheetConfig,
     SiteMetadata,
     TypographyConfig,
@@ -55,6 +56,16 @@ class LayoutContext:
     territory_area_m2: float
 
 
+@dataclass(frozen=True)
+class PlacedElement:
+    """Final box of one layout element and the region it must stay inside
+    (``page``, ``panel`` or ``map``); used by the overlap validation."""
+
+    name: str
+    rect: Rect
+    container: str
+
+
 @dataclass
 class BuiltLayout:
     """A fully built QGIS layout plus what was checked while building it."""
@@ -65,9 +76,16 @@ class BuiltLayout:
     checks: List[CheckResult] = field(default_factory=list)
     has_notes: bool = False
     has_inset: bool = False
+    elements: List[PlacedElement] = field(default_factory=list)
+    # geometry.placement.PlacedDecoration per decoration name
+    decorations: Dict[str, Any] = field(default_factory=dict)
+    content_share: Optional[float] = None  # share of the map frame with content
 
     def record(self, component: str) -> None:
         self.components.append(component)
+
+    def place(self, name: str, rect: Rect, container: str) -> None:
+        self.elements.append(PlacedElement(name, rect, container))
 
     def record_checks(self, checks: Sequence[CheckResult]) -> None:
         self.checks.extend(checks)

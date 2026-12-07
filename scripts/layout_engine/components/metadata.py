@@ -22,7 +22,9 @@ class MetadataComponent:
             candidate.info_rect,
             metadata_text(context.site, candidate.scale),
             context.content.source,
+            session.factory.metrics,
         )
         for block in blocks:
             session.factory.label(block)
+        session.built.place("information", candidate.info_rect, "panel")
         session.built.record(self.name)

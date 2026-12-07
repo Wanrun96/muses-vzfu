@@ -18,12 +18,25 @@ from ..components.north_arrow import NorthArrowComponent
 from ..components.notes import NotesComponent
 from ..components.scale_bar import ScaleBarComponent
 from ..context import BuiltLayout, LayoutContext
-from ..geometry.placement import map_decorations
+from ..geometry.placement import (
+    inset_request,
+    north_arrow_request,
+    place_decorations,
+    scale_bar_layout,
+    scale_bar_request,
+)
+from ..geometry.scale import scale_bar_spec
 from ..models import CheckResult, CheckStatus, ContentMeasurement, LayoutCandidate
 from ..models import TypographyConfig
+from ..templates import PanelInput, PanelText
 from ..templates.side_panel import PAGE_A3
+from ..text import header_text, metadata_text
 from .factory import LayoutItemFactory
+from .occupancy import render_occupancy
 from .session import RenderSession
+
+# Protective margin (mm) kept between map content and decorations.
+CONTENT_MARGIN_MM = 1.5
 
 
 def _set_page_size(layout: Any, width: float, height: float) -> None:
@@ -39,6 +52,7 @@ class LayoutRenderer:
         self, project: Any, crs: Any, north_arrow_svg: str, typography: TypographyConfig
     ) -> None:
         self._project = project
+        self._crs = crs
         self._typography = typography
         self.map_frame = MapFrameComponent(crs)
         self.frame = FrameComponent()
@@ -75,19 +89,33 @@ class LayoutRenderer:
     def measure(
         self, session: RenderSession, context: LayoutContext
     ) -> ContentMeasurement:
-        notes = context.content.notes
-        notes_height = self.notes.measure(notes)
+        """Legend sizes per column count plus the measured panel text.
+
+        The notes are measured per candidate (at its legend width), so the
+        legend sizes returned here exclude them.
+        """
+        content = context.content
         sizes = self.legend.measure(
             session.legend,
             session.render_context,
             context.config.max_legend_columns,
-            notes_height,
-            self.notes.reserved_gap(notes),
+            0.0,
+            0.0,
+        )
+        panel = PanelInput(
+            PanelText(
+                header=header_text(context.site, content.identity),
+                info=metadata_text(context.site, max(context.config.allowed_scales)),
+                source=content.source,
+                notes=tuple(content.notes),
+            ),
+            session.factory.metrics,
         )
         return ContentMeasurement(
             legend_sizes=sizes,
-            notes_height_mm=notes_height,
+            notes_height_mm=self.notes.measure(content.notes),
             legend_font_size=context.config.effective_legend_font_size,
+            panel=panel,
         )
 
     def build(
@@ -107,17 +135,48 @@ class LayoutRenderer:
         self.map_frame.build(session, context, candidate)
         self.frame.build(session, candidate)
         self.header.build(session, context, candidate)
-        notes_top = self.legend.build(session, candidate, measurement.notes_height_mm)
+        notes_height = (
+            measurement.notes_height_mm
+            if candidate.notes_height_mm is None
+            else candidate.notes_height_mm
+        )
+        notes_top = self.legend.build(session, candidate, notes_height)
         self.notes.build(
             session, context.content.notes, candidate.legend_rect, notes_top
         )
-        decorations = map_decorations(candidate.map_rect)
-        self.north_arrow.build(session, decorations.north_arrow)
-        self.scale_bar.build(session, decorations.scale_bar, candidate.scale)
+        self._build_decorations(session, context, candidate)
         self.metadata.build(session, context, candidate)
-        self.inset.build(session, context.content.inset, decorations.inset)
         built.record_checks([self._text_fit_check(session)])
         return built
+
+    def _build_decorations(
+        self, session: RenderSession, context: LayoutContext, candidate: LayoutCandidate
+    ) -> None:
+        """Place north arrow, scale bar and inset where they cover no content."""
+        frame = candidate.map_rect
+        occupancy = render_occupancy(
+            context.content.layers, self._crs, candidate.extent, frame
+        )
+        segment, segments = scale_bar_spec(candidate.scale, frame.width)
+        bar_size = self.scale_bar.background_size(session, segment, segments)
+        inset = context.content.inset
+        requests = [inset_request(frame)] if inset is not None else []
+        requests += [scale_bar_request(*bar_size), north_arrow_request()]
+        placed = place_decorations(
+            frame, requests, occupancy.dilated(CONTENT_MARGIN_MM)
+        )
+        session.built.decorations = placed
+        session.built.content_share = occupancy.occupied_ratio
+        self.north_arrow.build(session, placed["north_arrow"].rect)
+        self.scale_bar.build(
+            session,
+            scale_bar_layout(placed["scale_bar"].rect),
+            candidate.scale,
+            segment,
+            segments,
+        )
+        if inset is not None:
+            self.inset.build(session, inset, placed["inset_map"].rect)
 
     @staticmethod
     def _text_fit_check(session: RenderSession) -> CheckResult:

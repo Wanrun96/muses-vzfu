@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 Bounds = Tuple[float, float, float, float]
 
@@ -93,6 +93,8 @@ class LayoutConfig:
         15000,
         20000,
         25000,
+        30000,
+        40000,
         50000,
         75000,
         100000,
@@ -153,6 +155,9 @@ class LayoutCandidate:
     score: float
     legend_columns: int = 1
     rejection_reasons: Tuple[str, ...] = ()
+    # Height reserved for the notes under the legend, measured at this
+    # candidate's legend width; None when legend sizes already include notes.
+    notes_height_mm: Optional[float] = None
 
     @property
     def page_rect(self) -> Rect:
@@ -212,6 +217,10 @@ class ContentMeasurement:
     legend_sizes: Mapping[int, Tuple[float, float]]
     notes_height_mm: float
     legend_font_size: float
+    # ``templates.PanelInput`` (typed loosely: models must not import
+    # templates). When set, ``legend_sizes`` exclude the notes, which are
+    # measured per candidate at the candidate's legend width.
+    panel: Any = None
 
 
 class CheckStatus(str, Enum):
@@ -240,6 +249,9 @@ class ValidationResult:
     checks: Tuple[CheckResult, ...]
     missing_required_elements: Tuple[str, ...] = ()
     invalid_overlaps: Optional[int] = None
+    # Measurements for the report (decoration placement, panel fill, the
+    # candidates rejected while planning or rendering); never affects status.
+    diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def failures(self) -> Tuple[CheckResult, ...]:

@@ -19,7 +19,7 @@ from qgis.core import (
 from qgis.PyQt.QtCore import Qt
 
 from ..exceptions import LayoutValidationError
-from ..models import LayoutCandidate, TypographyConfig
+from ..models import LayoutCandidate, Rect, TypographyConfig
 from ..rendering.session import RenderSession
 from ..styling.typography import text_format
 from ..text import is_raster_band_label, wrap_legend_label
@@ -145,5 +145,10 @@ class LegendComponent:
         session.built.record_checks([check])
         if check.failed:
             raise LayoutValidationError(check.details[0])
+        session.built.place(
+            self.name,
+            Rect(legend_rect.x, legend_rect.y, actual.width(), height),
+            "panel",
+        )
         session.built.record(self.name)
         return notes_top(legend_rect, height)

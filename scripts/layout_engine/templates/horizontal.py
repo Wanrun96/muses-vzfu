@@ -1,110 +1,123 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
-"""Horizontal template: full-width map above a bottom band (header|legend|info)."""
+"""Horizontal template: full-width map above a bottom band (header|legend|info).
+
+With measured panel text the band is only as tall as its tallest cell
+(header, legend with notes, information), at most the historical 78 mm; the
+map frame grows by the height saved.
+"""
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 
 from ..models import LayoutConfig, Rect
-from .blocks import Align, HeaderText, TemplateGeometry, TextBlock
-from .side_panel import PAGE_A3
+from ..text_fit import EstimatedTextMetrics, TextMetrics
+from .blocks import (
+    Align,
+    HeaderText,
+    PanelInput,
+    TemplateGeometry,
+    TextBlock,
+    TextSpec,
+    stack_blocks,
+)
+from .side_panel import BOX_PADDING_MM, PAGE_A3, bottom_anchored_source
 
 PANEL_HEIGHT = 78.0
+HEADER_WIDTH = 96.0
+INFO_WIDTH = 89.0
+CELL_INSET_MM = 3.0
+TEXT_INSET_MM = 2.0
 
 
-def horizontal_geometry(config: LayoutConfig, legend_width: float) -> TemplateGeometry:
+def header_specs(content: HeaderText) -> List[TextSpec]:
+    """Title block text and typography of the bottom band."""
+    center = Align.CENTER
+    specs = [
+        TextSpec(content.project_title, 8.5, True, align=center),
+        TextSpec(content.head, 7, align=center, gap_before=3),
+    ]
+    if content.part:
+        specs.append(
+            TextSpec(content.part, 7, italic=True, align=center, gap_before=1.5)
+        )
+    specs.append(TextSpec(content.designation, 8.5, True, align=center, gap_before=3))
+    title_size = 8.5 if len(content.title) < 70 else 7
+    specs.append(TextSpec(content.title, title_size, True, align=center, gap_before=2))
+    return specs
+
+
+def info_specs(info_text: str, source: str) -> List[TextSpec]:
+    specs = [TextSpec(info_text, 7)]
+    if source:
+        specs.append(TextSpec("Zdroj údajov: " + source, 7, italic=True, gap_before=3))
+    return specs
+
+
+def _stack(cell: Rect, specs: List[TextSpec], metrics: Optional[TextMetrics]):
+    return stack_blocks(
+        cell.x + TEXT_INSET_MM,
+        cell.y + BOX_PADDING_MM,
+        cell.width - 2 * TEXT_INSET_MM,
+        specs,
+        metrics or EstimatedTextMetrics(),
+    )
+
+
+def _cell_height(width: float, specs: List[TextSpec], metrics: TextMetrics) -> float:
+    _, bottom = _stack(Rect(0.0, 0.0, width, 0.0), specs, metrics)
+    return bottom + BOX_PADDING_MM
+
+
+def band_height(legend_height: Optional[float], panel: Optional[PanelInput]) -> float:
+    """Band height for the measured cells; the historical height without them."""
+    if panel is None or legend_height is None:
+        return PANEL_HEIGHT
+    text, metrics = panel.text, panel.metrics
+    cells = (
+        _cell_height(HEADER_WIDTH, header_specs(text.header), metrics),
+        _cell_height(INFO_WIDTH, info_specs(text.info, text.source), metrics),
+        legend_height,
+    )
+    return min(PANEL_HEIGHT, max(cells) + 2 * CELL_INSET_MM)
+
+
+def horizontal_geometry(
+    config: LayoutConfig,
+    legend_width: float,
+    legend_height: Optional[float] = None,
+    panel: Optional[PanelInput] = None,
+) -> TemplateGeometry:
     margin, gap = config.margin_mm, config.gap_mm
     page_width, page_height = PAGE_A3
-    panel = Rect(
-        margin,
-        page_height - margin - PANEL_HEIGHT,
-        page_width - 2 * margin,
-        PANEL_HEIGHT,
-    )
-    map_rect = Rect(margin, margin, page_width - 2 * margin, panel.y - gap - margin)
-    header = Rect(panel.x + 2, panel.y + 3, 96, panel.height - 6)
-    info = Rect(panel.right - 91, panel.y + 3, 89, panel.height - 6)
+    height = band_height(legend_height, panel)
+    band = Rect(margin, page_height - margin - height, page_width - 2 * margin, height)
+    map_rect = Rect(margin, margin, page_width - 2 * margin, band.y - gap - margin)
+    inner = band.height - 2 * CELL_INSET_MM
+    header = Rect(band.x + 2, band.y + CELL_INSET_MM, HEADER_WIDTH, inner)
+    info = Rect(band.right - INFO_WIDTH - 2, band.y + CELL_INSET_MM, INFO_WIDTH, inner)
     legend = Rect(
         header.right + 3,
-        panel.y + 3,
+        band.y + CELL_INSET_MM,
         info.x - header.right - 6,
-        panel.height - 6,
+        inner,
     )
     return TemplateGeometry(
-        page_width, page_height, map_rect, panel, header, legend, info
+        page_width, page_height, map_rect, band, header, legend, info
     )
 
 
-def header_blocks(header: Rect, content: HeaderText) -> List[TextBlock]:
+def header_blocks(
+    header: Rect, content: HeaderText, metrics: Optional[TextMetrics] = None
+) -> List[TextBlock]:
     """Title block text for the horizontal template's left band cell."""
-    x, width = header.x + 2, header.width - 4
-    blocks = [
-        TextBlock(
-            content.project_title,
-            Rect(x, header.y + 2, width, 14),
-            8.5,
-            True,
-            align=Align.CENTER,
-        ),
-    ]
-    header_y = header.y + 17
-    blocks.append(
-        TextBlock(content.head, Rect(x, header_y, width, 12), 7, align=Align.CENTER)
-    )
-    if content.part:
-        blocks.append(
-            TextBlock(
-                content.part,
-                Rect(x, header_y + 12, width, 8),
-                7,
-                italic=True,
-                align=Align.CENTER,
-            )
-        )
-        header_y += 20
-    blocks.append(
-        TextBlock(
-            content.designation,
-            Rect(x, header_y, width, 10),
-            8.5,
-            True,
-            align=Align.CENTER,
-        )
-    )
-    blocks.append(
-        TextBlock(
-            content.title,
-            Rect(x, header_y + 10, width, max(8, header.bottom - header_y - 12)),
-            8.5 if len(content.title) < 70 else 7,
-            True,
-            align=Align.CENTER,
-        )
-    )
-    return blocks
+    return _stack(header, header_specs(content), metrics)[0]
 
 
-def metadata_blocks(info: Rect, info_text: str, source: str) -> List[TextBlock]:
+def metadata_blocks(
+    info: Rect, info_text: str, source: str, metrics: Optional[TextMetrics] = None
+) -> List[TextBlock]:
     """Information block and optional data-source note for the bottom band."""
-    blocks = [
-        TextBlock(
-            info_text,
-            Rect(
-                info.x + 2,
-                info.y + 2,
-                info.width - 4,
-                info.height - (15 if source else 4),
-            ),
-            7,
-        )
-    ]
-    if source:
-        blocks.append(
-            TextBlock(
-                "Zdroj údajov: " + source,
-                Rect(info.x + 2, info.bottom - 14, info.width - 4, 13),
-                7,
-                italic=True,
-            )
-        )
-    return blocks
+    blocks, _ = _stack(info, info_specs(info_text, source), metrics)
+    return bottom_anchored_source(blocks, info, bool(source))

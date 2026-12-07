@@ -33,4 +33,5 @@ class FrameComponent:
         )
         for box in (candidate.panel_rect, candidate.header_rect, candidate.info_rect):
             factory.rectangle(box, PANEL_BOX)
+        session.built.place("panel", candidate.panel_rect, "page")
         session.built.record(self.name)

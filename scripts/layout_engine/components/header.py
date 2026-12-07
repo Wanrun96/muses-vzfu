@@ -18,6 +18,13 @@ class HeaderComponent:
         self, session: RenderSession, context: LayoutContext, candidate: LayoutCandidate
     ) -> None:
         content = header_text(context.site, context.content.identity)
-        for block in header_blocks(candidate.template, candidate.header_rect, content):
+        blocks = header_blocks(
+            candidate.template,
+            candidate.header_rect,
+            content,
+            session.factory.metrics,
+        )
+        for block in blocks:
             session.factory.label(block)
+        session.built.place(self.name, candidate.header_rect, "panel")
         session.built.record(self.name)

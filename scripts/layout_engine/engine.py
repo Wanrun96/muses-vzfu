@@ -11,11 +11,18 @@ because ``layout_engine.engine.create_candidates`` is an established path.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Mapping, Union
+from typing import Any, Callable, List, Mapping, Union
 
-from .candidates import create_candidates, select_candidate
+from .candidates import (
+    CandidatePlan,
+    RejectedCandidate,
+    create_candidates,
+    plan_candidates,
+    rank_candidates,
+    select_candidate,
+)
 from .config import parse_layout_config
 from .context import LayoutContext, SheetContent
 from .exceptions import LayoutValidationError
@@ -34,6 +41,8 @@ from .templates.side_panel import LEGACY_MAP, LEGACY_PANEL, PAGE_A3
 from .validation import LayoutValidator, validate_candidate
 
 _LOGGER = logging.getLogger(__name__)
+# Candidates tried when the best one fails final validation while rendering.
+MAX_RENDER_ATTEMPTS = 4
 
 
 @dataclass(frozen=True)
@@ -69,26 +78,71 @@ class LayoutEngine:
         self._load_boundary = boundary_loader
 
     def render(self, sheet: Any, filename: str) -> ExportResult:
-        """Render and export one sheet; project layers are always released."""
+        """Render and export one sheet; project layers are always released.
+
+        Candidates are tried best first: if the built layout fails final
+        validation (text overflow, legend overflow, overlaps, QGIS changing
+        the extent), the next candidate is rendered on a fresh layout.
+        """
         with self.resources.manage(sheet.owned_layers(), label=sheet.code):
             context = self.prepare_context(sheet.snapshot())
-            session = self.renderer.start(context)
-            content = self.renderer.measure(session, context)
-            candidate = self.select_layout(context, content)
-            sheet.scale = candidate.scale
-            built = self.renderer.build(session, context, candidate, content)
-            validation = self.validator.validate(built, candidate, context.bounds)
-            self.require_valid(validation)
-            exports = self.export(built, context, sheet.output_filename or filename)
-            self.reporter.write(context, candidate, validation, exports)
-            _LOGGER.info(
-                "Exported %s at 1:%s using %s layout",
-                sheet.code,
-                candidate.scale,
-                candidate.template.value,
-                extra={"sheet": sheet.code, "template": candidate.template.value},
+            # The measuring session stays referenced for the whole render:
+            # the measured text metrics borrow its layout.
+            measuring = self.renderer.start(context)
+            content = self.renderer.measure(measuring, context)
+            plan = self.plan_layout(context, content)
+            failures: List[RejectedCandidate] = []
+            ranked = rank_candidates(plan.candidates)[:MAX_RENDER_ATTEMPTS]
+            for attempt, candidate in enumerate(ranked):
+                session = measuring if attempt == 0 else self.renderer.start(context)
+                sheet.scale = candidate.scale
+                try:
+                    built = self.renderer.build(session, context, candidate, content)
+                    validation = self.validator.validate(
+                        built, candidate, context.bounds
+                    )
+                    self.require_valid(validation)
+                except LayoutValidationError as error:
+                    failures.append(
+                        RejectedCandidate(
+                            candidate.template,
+                            candidate.legend_columns,
+                            "final rendering: %s" % error,
+                        )
+                    )
+                    _LOGGER.warning(
+                        "%s: %s; trying the next candidate",
+                        sheet.code,
+                        failures[-1].describe(),
+                        extra={"sheet": sheet.code},
+                    )
+                    continue
+                validation = replace(
+                    validation,
+                    diagnostics={
+                        **validation.diagnostics,
+                        "rejected_candidates": [
+                            item.describe() for item in plan.rejected
+                        ],
+                        "failed_render_attempts": [
+                            item.describe() for item in failures
+                        ],
+                    },
+                )
+                exports = self.export(built, context, sheet.output_filename or filename)
+                self.reporter.write(context, candidate, validation, exports)
+                _LOGGER.info(
+                    "Exported %s at 1:%s using %s layout",
+                    sheet.code,
+                    candidate.scale,
+                    candidate.template.value,
+                    extra={"sheet": sheet.code, "template": candidate.template.value},
+                )
+                return exports
+            raise LayoutValidationError(
+                "final layout failed validation for every candidate: %s"
+                % " | ".join(item.describe() for item in failures)
             )
-            return exports
 
     def prepare_context(self, content: SheetContent) -> LayoutContext:
         """Validate inputs and resolve config, study area and requested bounds."""
@@ -115,17 +169,34 @@ class LayoutEngine:
         )
 
     @staticmethod
-    def select_layout(
+    def plan_layout(
         context: LayoutContext, content: ContentMeasurement
-    ) -> LayoutCandidate:
-        candidates = create_candidates(
+    ) -> CandidatePlan:
+        """Usable candidates; if there are none, every rejection is explained."""
+        plan = plan_candidates(
             context.bounds,
             context.territory_area_m2,
             context.content.requested_scale,
             context.config,
             legend_sizes=content.legend_sizes,
+            panel=content.panel,
         )
-        candidate = select_candidate(candidates)
+        code = context.content.identity.code
+        for rejected in plan.rejected:
+            _LOGGER.debug("%s: rejected %s", code, rejected.describe())
+        if not plan.candidates:
+            raise LayoutValidationError(
+                "no valid layout candidate can display the full extent: %s"
+                % " | ".join(item.describe() for item in plan.rejected)
+            )
+        return plan
+
+    @classmethod
+    def select_layout(
+        cls, context: LayoutContext, content: ContentMeasurement
+    ) -> LayoutCandidate:
+        """The best planned candidate (kept for callers of the old API)."""
+        candidate = select_candidate(cls.plan_layout(context, content).candidates)
         issues = validate_candidate(candidate, context.bounds)
         if issues:
             raise LayoutValidationError(

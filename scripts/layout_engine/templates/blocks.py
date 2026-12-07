@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Tuple
+from typing import List, Sequence, Tuple
 
 from ..models import Rect
+from ..text_fit import TextMetrics, text_height
 
 
 class Align(str, Enum):
@@ -55,3 +56,65 @@ class HeaderText:
     part: str | None
     designation: str
     title: str
+
+
+@dataclass(frozen=True)
+class TextSpec:
+    """A text block before placement: content, typography, space above it."""
+
+    text: str
+    size: float
+    bold: bool = False
+    italic: bool = False
+    align: Align = Align.LEFT
+    gap_before: float = 0.0
+
+
+def stack_blocks(
+    x: float, y: float, width: float, specs: Sequence[TextSpec], metrics: TextMetrics
+) -> Tuple[List[TextBlock], float]:
+    """Stack blocks top-down, each exactly as tall as its measured, wrapped text.
+
+    Returns the blocks and the bottom of the last one.
+    """
+    blocks: List[TextBlock] = []
+    cursor = y
+    for spec in specs:
+        cursor += spec.gap_before
+        height = text_height(
+            spec.text, width, spec.size, metrics, spec.bold, spec.italic
+        )
+        blocks.append(
+            TextBlock(
+                spec.text,
+                Rect(x, cursor, width, height),
+                spec.size,
+                spec.bold,
+                spec.italic,
+                spec.align,
+            )
+        )
+        cursor += height
+    return blocks, cursor
+
+
+@dataclass(frozen=True)
+class PanelText:
+    """Text of the information panel, measured while planning candidates.
+
+    ``info`` is the information block rendered with the widest scale label, so
+    its measured height holds for every candidate scale.
+    """
+
+    header: HeaderText
+    info: str
+    source: str
+    notes: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PanelInput:
+    """Panel text plus the metrics that measure it."""
+
+    text: PanelText
+    metrics: TextMetrics

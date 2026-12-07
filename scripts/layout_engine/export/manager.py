@@ -6,13 +6,52 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Callable, Tuple
+from typing import Any, Callable, List, Sequence, Tuple
 
 from ..exceptions import LayoutExportError
 from ..models import ExportResult, OutputPaths
 from .verify import read_png_size, verify_pdf, verify_png_size
 
 _LOGGER = logging.getLogger(__name__)
+BACKUP_SUFFIX = ".bak"
+
+
+def _backup(path: Path) -> Path:
+    return path.with_name(path.name + BACKUP_SUFFIX)
+
+
+def publish_all(moves: Sequence[Tuple[Path, Path]]) -> None:
+    """Move every ``(temporary, final)`` pair into place, or none of them.
+
+    Existing finals are renamed to ``*.bak`` first; on any failure the new
+    files already moved are removed and the backups restored.
+    """
+    backups: List[Tuple[Path, Path]] = []
+    done: List[Path] = []
+    try:
+        for _, final in moves:
+            if final.exists():
+                backup = _backup(final)
+                if backup.exists():
+                    backup.unlink()
+                final.replace(backup)
+                backups.append((backup, final))
+        for temporary, final in moves:
+            temporary.replace(final)
+            done.append(final)
+    except OSError as error:
+        for final in done:
+            if final.exists():
+                final.unlink()
+        for backup, final in backups:
+            backup.replace(final)
+        raise LayoutExportError(
+            "could not publish %s; previous outputs restored (%s)"
+            % (", ".join(str(final) for _, final in moves), error)
+        ) from error
+    for backup, _ in backups:
+        backup.unlink()
+
 
 # A writer renders ``layout`` to ``path`` at ``dpi`` and returns (succeeded, status).
 Writer = Callable[[Any, Path, int], Tuple[bool, Any]]
@@ -21,8 +60,12 @@ Writer = Callable[[Any, Path, int], Tuple[bool, Any]]
 class ExportManager:
     """Writes both files to temporary paths, verifies them, then publishes both.
 
-    Final files are replaced only when both exports are verified; on any
-    failure the temporary files are removed and earlier outputs stay intact.
+    Publishing is all-or-nothing: existing outputs are moved to backups
+    first and restored if either new file cannot be moved into place, so a
+    sheet never ends up with a new PDF next to a stale PNG. Temporary files
+    left by an interrupted earlier run are removed before writing, so a
+    writer that reports success without writing cannot pass verification
+    with stale content.
     """
 
     def __init__(self, pdf_writer: Writer, png_writer: Writer) -> None:
@@ -39,12 +82,14 @@ class ExportManager:
     ) -> ExportResult:
         paths.pdf.parent.mkdir(parents=True, exist_ok=True)
         paths.png.parent.mkdir(parents=True, exist_ok=True)
+        self._discard_temporary(paths)
         published = False
         try:
             self._write_pdf(layout, paths, pdf_dpi)
             png_size = self._write_png(layout, paths, page_size_mm, png_dpi)
-            paths.temporary_pdf.replace(paths.pdf)
-            paths.temporary_png.replace(paths.png)
+            publish_all(
+                ((paths.temporary_pdf, paths.pdf), (paths.temporary_png, paths.png))
+            )
             published = True
         finally:
             if not published:

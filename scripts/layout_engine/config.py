@@ -16,8 +16,7 @@ from .models import LayoutConfig, Orientation, Template
 
 SECTIONS = ("page", "templates", "map", "scale", "legend", "scoring", "export")
 DEFAULT_TEMPLATES = ["classic", "horizontal", "vertical"]
-DEFAULT_SCALES = [1000, 2000, 5000, 10000, 15000, 20000, 25000, 50000, 75000,
-                  100000, 150000, 200000]  # fmt: skip
+DEFAULT_SCALES = list(LayoutConfig().allowed_scales)
 SCORING_DEFAULTS = (
     ("territory_size", 0.30),
     ("space_efficiency", 0.25),
