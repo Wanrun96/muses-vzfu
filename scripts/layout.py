@@ -61,6 +61,17 @@ from layout_engine.exceptions import LayoutExportError, LayoutValidationError
 from layout_engine.models import Template
 from layout_engine.report import build_layout_report, write_layout_report
 from layout_engine.validation import validate_candidate
+from layout_engine.styling.labels import label  # noqa: F401 (public API)
+from layout_engine.styling.layers import LayerSource, build_obvod_layers, wms  # noqa: F401
+from layout_engine.styling.symbols import (  # noqa: F401 (public API)
+    categorized,
+    col,
+    fill_sym,
+    line_sym,
+    marker_sym,
+    single,
+)
+from layout_engine.text import wrap_legend_label
 
 KU_KOD = KU["kod"]  # filled from katastre layer at runtime if available
 PAGE_W, PAGE_H = 420, 297
@@ -90,178 +101,16 @@ def _take_sheet_overrides():
     return overrides or {}
 
 
-def col(c, a=255):
-    color = QColor(c)
-    color.setAlpha(a)
-    return color
-
-
-def fill_sym(fill, outline="#00000000", width=0.1, alpha=255, style="solid"):
-    symbol = QgsFillSymbol.createSimple(
-        {
-            "color": "0,0,0,0",
-            "outline_color": "0,0,0,0",
-            "outline_width": str(width),
-            "style": style,
-        }
-    )
-
-    symbol.symbolLayer(0).setFillColor(col(fill, alpha))
-    symbol.symbolLayer(0).setStrokeColor(QColor(outline))
-
-    if style != "solid":
-        brush_styles = {
-            "b_diagonal": Qt.BrushStyle.BDiagPattern,
-            "f_diagonal": Qt.BrushStyle.FDiagPattern,
-            "cross": Qt.BrushStyle.CrossPattern,
-            "dense6": Qt.BrushStyle.Dense6Pattern,
-            "dense7": Qt.BrushStyle.Dense7Pattern,
-            "horizontal": Qt.BrushStyle.HorPattern,
-            "diagonal_x": Qt.BrushStyle.DiagCrossPattern,
-        }
-        symbol.symbolLayer(0).setBrushStyle(brush_styles[style])
-
-    return symbol
-
-
-def line_sym(color, width=0.4, dash=None, alpha=255):
-    symbol = QgsLineSymbol.createSimple(
-        {"line_color": "0,0,0", "line_width": str(width)}
-    )
-    symbol.symbolLayer(0).setColor(col(color, alpha))
-    if dash:
-        symbol.symbolLayer(0).setPenStyle(
-            {
-                "dash": Qt.PenStyle.DashLine,
-                "dot": Qt.PenStyle.DotLine,
-                "dashdot": Qt.PenStyle.DashDotLine,
-            }[dash]
-        )
-    return symbol
-
-
-def marker_sym(color, size=2, shape="circle", outline="#000000"):
-    return QgsMarkerSymbol.createSimple(
-        {
-            "name": shape,
-            "color": QColor(color).name(),
-            "outline_color": outline,
-            "size": str(size),
-        }
-    )
-
-
-def single(layer, sym):
-    layer.setRenderer(QgsSingleSymbolRenderer(sym))
-    return layer
-
-
-def wrap(t, n=58):
-    return "~".join(textwrap.wrap(t, n)) if t else t
-
-
-def categorized(layer, field, cats):
-    """cats: list of (value, label, symbol)"""
-    categories = [
-        QgsRendererCategory(value, symbol, wrap(name)) for value, name, symbol in cats
-    ]
-    layer.setRenderer(QgsCategorizedSymbolRenderer(field, categories))
-    return layer
-
-
-def label(
-    layer,
-    expr,
-    size=7,
-    color="#000000",
-    buffer=True,
-    placement=None,
-    bold=False,
-    italic=False,
-    font="Arial",
-):
-    settings = QgsPalLayerSettings()
-    settings.fieldName = expr
-    settings.isExpression = True
-    text_format = QgsTextFormat()
-    font_settings = QFont(font)
-    font_settings.setBold(bold)
-    font_settings.setItalic(italic)
-    text_format.setFont(font_settings)
-    text_format.setSize(size)
-    text_format.setColor(QColor(color))
-    if buffer:
-        buffer_settings = QgsTextBufferSettings()
-        buffer_settings.setEnabled(True)
-        buffer_settings.setSize(0.8)
-        buffer_settings.setColor(QColor("white"))
-        text_format.setBuffer(buffer_settings)
-    settings.setFormat(text_format)
-    if placement is not None:
-        settings.placement = placement
-    layer.setLabeling(QgsVectorLayerSimpleLabeling(settings))
-    layer.setLabelsEnabled(True)
-    return layer
+_LAYER_SOURCE = LayerSource(GPKG, ZBGIS_GPKG)
+wrap = wrap_legend_label
 
 
 def vlayer(name, alias=None, subset=None):
-    layer = QgsVectorLayer(GPKG + "|layername=" + name, alias or name, "ogr")
-    if not layer.isValid():
-        layer = QgsVectorLayer(ZBGIS_GPKG + "|layername=" + name, alias or name, "ogr")
-    if subset:
-        layer.setSubsetString(subset)
-    # Copy into memory to avoid opening too many GeoPackage connections.
-    if layer.isValid():
-        memory_layer = layer.materialize(QgsFeatureRequest())
-        memory_layer.setName(alias or name)
-        return memory_layer
-    return layer
-
-
-def wms(url, layers, name, fmt="image/png", crs="EPSG:5514", opacity=1.0):
-    uri = "crs=%s&format=%s&layers=%s&styles=&url=%s&dpiMode=7" % (
-        crs,
-        fmt,
-        layers,
-        url,
-    )
-    layer = QgsRasterLayer(uri, name, "wms")
-    if layer.isValid():
-        layer.renderer().setOpacity(opacity)
-    return layer
+    return _LAYER_SOURCE.vector(name, alias, subset)
 
 
 def obvod_layers():
-    o = vlayer("obvod", "Hranica obvodu PPÚ")
-    s = QgsFillSymbol.createSimple(
-        {"color": "0,0,0,0", "outline_color": "#e00000", "outline_width": "0.8"}
-    )
-    o.setRenderer(QgsSingleSymbolRenderer(s))
-    v = vlayer("vylucene", "x")
-    v.setName(
-        "Územie vylúčené z obvodu PPÚ (intravilán a enklávy, %s ha)"
-        % fnum(sum(f.geometry().area() for f in v.getFeatures()) / 1e4)
-    )
-    single(v, fill_sym("#ffffff", "#e00000", 0.3))
-    label(
-        v,
-        "if($area > 200000, '%s', '')" % KU["obec"].replace("'", "''"),
-        8,
-        "#555555",
-        True,
-        bold=True,
-    )
-    c = vlayer("obvod_cast", "x")
-    c.setName(
-        "Samostatná časť obvodu PPÚ (%s ha)"
-        % fnum(sum(f.geometry().area() for f in c.getFeatures()) / 1e4, 2)
-    )
-    s = QgsFillSymbol.createSimple(
-        {"color": "0,0,0,0", "outline_color": "#e00000", "outline_width": "0.8"}
-    )
-    c.setRenderer(QgsSingleSymbolRenderer(s))
-    label(c, "'časť obvodu PPÚ'", 6.5, "#b00000", True, italic=True)
-    return [c, o, v] if c.featureCount() else [o, v]
+    return build_obvod_layers(_LAYER_SOURCE, KU["obec"], fnum)
 
 
 class Sheet:
