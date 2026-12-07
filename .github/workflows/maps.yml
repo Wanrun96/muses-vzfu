@@ -85,6 +85,7 @@ jobs:
       - name: VPN pre služby ÚGKK
         env:
           WG_CONFIG: ${{ secrets.WG_CONFIG }}
+          WG_CONFIG_2: ${{ secrets.WG_CONFIG_2 }}   # nepovinná záložná konfigurácia (iný server)
         run: |
           if [ -z "$WG_CONFIG" ]; then
             echo "::warning::Tajomstvo WG_CONFIG nie je nastavené – služby ÚGKK pravdepodobne nebudú dostupné."
@@ -94,18 +95,32 @@ jobs:
           # ipinfo.io ide tiež cez tunel – ukáže, z akej krajiny VPN vychádza
           ips=$(for h in $UGKK_HOSTS ipinfo.io; do getent ahostsv4 "$h" | awk '{print $1"/32"}'; done | sort -u | paste -sd, -)
           echo "Cez VPN: $ips"
-          # Len adresy ÚGKK cez tunel; bez DNS (rieši ho runner) a bez IPv6.
-          printf '%s\n' "$WG_CONFIG" | tr -d '\r' \
-            | sed -E '/^\s*DNS\s*=/d; s|^\s*AllowedIPs\s*=.*|AllowedIPs = '"$ips"'|; /^\s*Address\s*=/ s/,\s*[0-9a-fA-F:]+:[0-9a-fA-F:\/]*//g' \
-            | sudo tee /etc/wireguard/wg0.conf > /dev/null
-          sudo chmod 600 /etc/wireguard/wg0.conf
-          sudo wg-quick up wg0
           # kontajner Docker má MTU 1500, tunel 1420: zmenšiť TCP MSS, inak sa veľké pakety stratia
           sudo iptables -t mangle -A FORWARD -o wg0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+          # Bezplatné servery Proton niekedy prijmú spojenie, ale neprenášajú dáta: overiť ÚGKK a pri zlyhaní
+          # pripojiť znova (striedavo WG_CONFIG a WG_CONFIG_2, ak je nastavená).
+          ok=0
+          for i in 1 2 3 4; do
+            conf="$WG_CONFIG"
+            if [ -n "$WG_CONFIG_2" ] && [ $((i % 2)) = 0 ]; then conf="$WG_CONFIG_2"; fi
+            # Len adresy ÚGKK a Overpass cez tunel; bez DNS (rieši ho runner) a bez IPv6.
+            printf '%s\n' "$conf" | tr -d '\r' \
+              | sed -E '/^\s*DNS\s*=/d; s|^\s*AllowedIPs\s*=.*|AllowedIPs = '"$ips"'|; /^\s*Address\s*=/ s/,\s*[0-9a-fA-F:]+:[0-9a-fA-F:\/]*//g' \
+              | sudo tee /etc/wireguard/wg0.conf > /dev/null
+            sudo chmod 600 /etc/wireguard/wg0.conf
+            sudo wg-quick up wg0 2>&1 | grep -v '^\[#\]' || true
+            sleep 3
+            code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 15 -m 40 \
+              "https://inspirews.skgeodesy.sk/geoserver/cp/ows?service=WFS&request=GetCapabilities" || true)
+            echo "Pokus $i: ÚGKK cez VPN odpovedá $code"
+            case "$code" in 2*|3*) ok=1; break ;; esac
+            sudo wg-quick down wg0 > /dev/null 2>&1 || true
+            sleep $((20 * i))
+          done
           echo "Výstup VPN:"; curl -s -m 20 https://ipinfo.io/json | grep -E '"(ip|city|country|org)"' || echo "  ipinfo.io cez tunel neodpovedá"
-          sudo wg show wg0 | grep -E 'endpoint|allowed ips|handshake|transfer' || true
-          if ! sudo wg show wg0 latest-handshakes | awk '{exit !($2 > 0)}'; then
-            echo "::error::VPN sa nepripojila (žiadny handshake so serverom). Skontrolujte, či kľúč v WG_CONFIG nie je zrušený."
+          sudo wg show wg0 2>/dev/null | grep -E 'endpoint|handshake|transfer' || true
+          if [ $ok = 0 ]; then
+            echo "::error::Cez VPN sa nepodarilo spojiť so službami ÚGKK ani po 4 pokusoch. Server VPN je pravdepodobne preťažený – skúste to neskôr, prípadne pridajte tajomstvo WG_CONFIG_2 s iným serverom."
           fi
 
       - name: Dostupnosť dátových služieb
