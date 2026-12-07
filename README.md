@@ -5,6 +5,8 @@ English summary. Automated processing of MÚSES (local territorial system of eco
 
 Slovenčina | [English](README.en.md)
 
+[![Spustiť výpočet máp](https://img.shields.io/badge/Spusti%C5%A5%20v%C3%BDpo%C4%8Det%20m%C3%A1p-pre%20va%C5%A1e%20k.%20%C3%BA.-2ea44f?style=for-the-badge)](https://github.com/Wanrun96/muses-vzfu/issues/new?template=vypocet-map.yml)
+
 Repozitár `muses-vzfu` obsahuje skripty v prostredí QGIS na prípravu podkladov k zadaniu z krajinného plánovania. Ukážkové spracovanie sa vzťahuje na katastrálne územie Modra v okrese Pezinok. Nastavenia v súboroch YAML umožňujú použiť postup aj pre ďalšie katastrálne územia na Slovensku. Mapy pre ľubovoľné katastrálne územie možno vypočítať aj priamo na serveroch GitHub bez inštalácie QGIS (pozri časť [Spustenie na GitHub](#spustenie-na-github-bez-inštalácie)).
 
 Spracovanie zahŕňa miestny územný systém ekologickej stability (MÚSES) a všeobecné zásady funkčného usporiadania územia (VZFU) v obvode projektu pozemkových úprav. Pre MÚSES sa zostavujú účelové mapy B_UM-1 až B_UM-7, výsledné mapy VM 1 až VM 3, výpočet koeficientu ekologickej stability (KES) a evidenčné listy prvkov. Časť VZFU zahŕňa prieskumy a rozbory, návrh poľných ciest, vymedzenie honov a ich funkčného využitia, spoločné a verejné zariadenia a bilančné tabuľky.
@@ -115,6 +117,10 @@ Stiahnuté vstupy sa pri opakovanom spustení používajú z lokálneho priečin
 
 Mapy možno vypočítať aj na serveroch GitHub. Výpočet prebieha v Docker kontajneri `qgis/qgis:4.2.3` s GRASS a nevyžaduje inštaláciu QGIS.
 
+**Pre každého (stačí účet GitHub):** tlačidlo **Spustiť výpočet máp** na začiatku tohto návodu otvorí formulár žiadosti (Issues → New issue → Výpočet máp MÚSES a VZFU). Vyplní sa kód a názov k. ú., okres a kraj a žiadosť sa odošle. Výpočet sa spustí automaticky a o približne 45 minút pribudne do žiadosti komentár s odkazom na súbor ZIP. Ak výpočet zlyhá alebo je zrušený, žiadosť sa zatvorí a znova otvorí (Close → Reopen) a výpočet sa spustí znova.
+
+**Pre správcov repozitára** je k dispozícii aj priame spustenie:
+
 1. V repozitári sa otvorí **Actions → Mapy MÚSES a VZFU → Run workflow**.
 2. Vyplní sa kód katastrálneho územia (6 číslic), názov k. ú. presne podľa katastra, okres a kraj. Obec a autor na mapách sú nepovinné. Namiesto týchto polí možno zadať existujúcu konfiguráciu zo `sites/`, napríklad `modra`.
 3. Po spustení výpočet trvá približne 45 minút. Pri opakovanom spustení pre to isté územie sa stiahnuté údaje použijú z cache a výpočet je rýchlejší.
@@ -122,7 +128,7 @@ Mapy možno vypočítať aj na serveroch GitHub. Výpočet prebieha v Docker kon
 
 Obvod sa pri spustení na GitHub vždy odvodí z hranice katastrálneho územia po odpočítaní zastavaných plôch; vlastnú hranicu obvodu (`obvod_shp`) formulár neumožňuje nahrať. Ak niektorý krok zlyhá, chybové hlásenia sú vo výpise behu a v logu v súbore ZIP.
 
-Služby ÚGKK neprijímajú spojenia zo serverov GitHub, ktoré sa nachádzajú v USA. Požiadavky na ÚGKK a na hlavný server Overpass preto idú cez WireGuard VPN s výstupom v Európe; ostatná komunikácia ide priamo. Bezplatná VPN Proton dovoľuje len jedno pripojenie naraz, preto sa naraz spúšťa iba jeden výpočet.
+Služby ÚGKK neprijímajú spojenia zo serverov GitHub, ktoré sa nachádzajú v USA. Požiadavky na ÚGKK a na hlavný server Overpass preto idú cez WireGuard VPN s výstupom v Európe; ostatná komunikácia ide priamo. Bezplatná VPN Proton dovoľuje len jedno pripojenie naraz, preto beží vždy iba jeden výpočet a ďalšie čakajú v poradí.
 
 Pri vlastnej kópii repozitára (fork) treba VPN nastaviť jednorazovo:
 
@@ -195,8 +201,10 @@ README.en.md          anglická dokumentácia
 sites/                 nastavenia území (sablona.yaml, sablona.en.yaml, modra.yaml)
 scripts/               jednotlivé kroky (dajú sa spúšťať aj samostatne s premennou KP_SITE)
 tools/                 pomocné skripty (referenčný obrázok s mriežkou na ručnú digitalizáciu;
-                       site_from_inputs.py – konfigurácia územia z formulára GitHub)
-.github/workflows/     ci.yml – kontroly kódu; maps.yml – výpočet máp na serveroch GitHub
+                       site_from_inputs.py, issue_form.py – konfigurácia územia z formulárov GitHub)
+.github/workflows/     ci.yml – kontroly kódu; maps.yml – výpočet máp na serveroch GitHub;
+                       issue-maps.yml – výpočet zo žiadosti cez formulár Issues
+.github/ISSUE_TEMPLATE/ formulár žiadosti o výpočet máp
 docs/img/              náhľady príkladu
 mapy/modra/            zverejnené mapové listy Modry (PDF a PNG)
 work/                  pracovné priečinky (údaje a výstupy, nie sú v gite)

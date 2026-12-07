@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+# Výpočet máp pre každého: žiadosť cez formulár Issues -> Výpočet máp MÚSES a VZFU.
+# Formulár (.github/ISSUE_TEMPLATE/vypocet-map.yml) môže vyplniť ktokoľvek s účtom GitHub. Vykonáva sa vždy kód
+# z tohto repozitára; z formulára sa preberajú len skontrolované hodnoty (tools/issue_form.py), cez premenné prostredia.
+# Výsledok: komentár v žiadosti s odkazom na ZIP. Novým otvorením (Reopen) sa výpočet spustí znova.
+name: Výpočet máp zo žiadosti
+
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  ziadost:
+    name: Kontrola žiadosti
+    if: contains(github.event.issue.body, '### Kód katastrálneho územia')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      ok: ${{ steps.form.outputs.chyba == '' && steps.form.outputs.kod != '' }}
+      kod: ${{ steps.form.outputs.kod }}
+      nazov: ${{ steps.form.outputs.nazov }}
+      obec: ${{ steps.form.outputs.obec }}
+      okres: ${{ steps.form.outputs.okres }}
+      kraj: ${{ steps.form.outputs.kraj }}
+      autor: ${{ steps.form.outputs.autor }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - name: Čítanie formulára
+        id: form
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: python3 tools/issue_form.py | tee -a "$GITHUB_OUTPUT"
+      - name: Odpoveď
+        env:
+          CHYBA: ${{ steps.form.outputs.chyba }}
+          NAZOV: ${{ steps.form.outputs.nazov }}
+          KOD: ${{ steps.form.outputs.kod }}
+        run: |
+          if [ -n "$CHYBA" ]; then
+            printf '❌ Žiadosť sa nedá spracovať: %s\n\nUpravte text žiadosti (Edit) podľa formulára a potom ju zatvorte a znova otvorte (Close → Reopen).\n' "$CHYBA" > msg.md
+          else
+            printf '⏳ Výpočet máp pre k. ú. **%s** (%s) je zaradený. Naraz beží len jeden výpočet, každý trvá približne 45 minút.\n\nPriebeh: %s\n\nVýsledok pribudne do tejto žiadosti ako komentár.\n' "$NAZOV" "$KOD" "$RUN_URL" > msg.md
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" -F body=@msg.md --silent
+
+  mapy:
+    needs: ziadost
+    if: needs.ziadost.outputs.ok == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/maps.yml
+    with:
+      kod: ${{ needs.ziadost.outputs.kod }}
+      nazov: ${{ needs.ziadost.outputs.nazov }}
+      obec: ${{ needs.ziadost.outputs.obec }}
+      okres: ${{ needs.ziadost.outputs.okres }}
+      kraj: ${{ needs.ziadost.outputs.kraj }}
+      autor: ${{ needs.ziadost.outputs.autor }}
+    secrets: inherit
+
+  vysledok:
+    name: Výsledok do žiadosti
+    needs: [ziadost, mapy]
+    if: always() && needs.ziadost.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      STAV: ${{ needs.mapy.result }}
+      PDF: ${{ needs.mapy.outputs.pdf }}
+      CHYBY: ${{ needs.mapy.outputs.chyby }}
+      NAZOV: ${{ needs.ziadost.outputs.nazov }}
+    steps:
+      - name: Komentár s výsledkom
+        run: |
+          zip="Súbor ZIP s mapami PDF, náhľadmi PNG, tabuľkami a logom je na stránke behu v časti **Artifacts** (na stiahnutie treba byť prihlásený na GitHub, dostupný 30 dní):\n$RUN_URL"
+          case "$STAV" in
+            success)   msg="✅ Mapy pre k. ú. **$NAZOV** sú hotové: ${PDF:-?} mapových listov.\n\n$zip" ;;
+            failure)   msg="⚠️ Výpočet pre k. ú. **$NAZOV** skončil s chybami${CHYBY:+ (skripty: $CHYBY)}. Vytvorených mapových listov: ${PDF:-0}.\n\n$zip\n\nPríčina je vo výpise behu a v priečinku log v ZIP." ;;
+            cancelled) msg="⏹️ Výpočet pre k. ú. **$NAZOV** bol zrušený (napríklad preto, že v poradí čakali iné žiadosti). Na nové spustenie žiadosť zatvorte a znova otvorte (Close → Reopen).\n\n$RUN_URL" ;;
+            *)         msg="⚠️ Výpočet pre k. ú. **$NAZOV** neprebehol (stav: $STAV).\n\n$RUN_URL" ;;
+          esac
+          printf '%b\n' "$msg" > msg.md
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" -F body=@msg.md --silent
+          if [ "$STAV" = success ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE" -f state=closed -f state_reason=completed --silent
+          fi
