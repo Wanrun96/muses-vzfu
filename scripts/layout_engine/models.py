@@ -1,10 +1,20 @@
-"""Typed, QGIS-independent models for adaptive layout planning."""
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+"""Typed, QGIS-independent models for adaptive layout planning.
+
+Everything in this module is plain Python so it can be imported and tested
+without PyQGIS. QGIS objects (layers, rectangles) only travel through the
+rendering context as opaque values.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Tuple
+from pathlib import Path
+from typing import Dict, Mapping, Optional, Tuple
+
+Bounds = Tuple[float, float, float, float]
 
 
 class Orientation(str, Enum):
@@ -22,6 +32,8 @@ class Template(str, Enum):
 
 @dataclass(frozen=True)
 class Rect:
+    """Axis-aligned rectangle in layout millimetres (origin top-left)."""
+
     x: float
     y: float
     width: float
@@ -58,6 +70,8 @@ class Rect:
 
 @dataclass(frozen=True)
 class LayoutConfig:
+    """Validated options of the site's ``layout`` YAML section."""
+
     page_format: str = "A3"
     orientation: Orientation = Orientation.AUTO
     allowed_templates: Tuple[Template, ...] = (
@@ -97,6 +111,27 @@ class LayoutConfig:
     series_weight: float = 0.10
     balance_weight: float = 0.05
 
+    @property
+    def effective_legend_font_size(self) -> float:
+        """Legend label size actually used: never below the configured minimum."""
+        return max(self.legend_font_size, self.min_legend_font_size)
+
+
+@dataclass(frozen=True)
+class TypographyConfig:
+    """Fixed typographic constants of the sheet template (not YAML-configurable)."""
+
+    font_family: str = "Arial"
+    legend_title: str = "Legenda"
+    legend_title_size: float = 10.0
+    legend_group_size: float = 8.0
+    legend_subgroup_size: float = 8.0
+    legend_symbol_width: float = 7.0
+    legend_symbol_height: float = 3.6
+    legend_max_symbol_size: float = 10.0
+    legend_wrap_string: str = "~"
+    legend_label_wrap: int = 58
+
 
 @dataclass(frozen=True)
 class LayoutCandidate:
@@ -110,7 +145,7 @@ class LayoutCandidate:
     legend_rect: Rect
     info_rect: Rect
     scale: int
-    extent: Tuple[float, float, float, float]
+    extent: Bounds
     extent_fill_ratio: float
     territory_size_mm2: float
     map_area_ratio: float
@@ -122,3 +157,135 @@ class LayoutCandidate:
     @property
     def page_rect(self) -> Rect:
         return Rect(0.0, 0.0, self.page_width_mm, self.page_height_mm)
+
+
+@dataclass(frozen=True)
+class SheetConfig:
+    """Resolved identity of one sheet: what the header and file name show."""
+
+    code: str
+    title: str
+    kind: str
+    head: str
+    part: Optional[str]
+    output_filename: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class SiteMetadata:
+    """Cadastral and authorship data printed in the information block."""
+
+    cadastral_name: str
+    cadastral_code: str
+    municipality: str
+    municipality_code: Optional[str]
+    district: str
+    region: str
+    date: str = ""
+    author: str = ""
+
+    @classmethod
+    def from_site(
+        cls, ku: Mapping[str, object], date: object = "", author: object = ""
+    ) -> "SiteMetadata":
+        """Build from the ``ku`` section of the site YAML."""
+        return cls(
+            cadastral_name=str(ku["nazov"]),
+            cadastral_code=str(ku["kod"]),
+            municipality=str(ku["obec"]),
+            municipality_code=(str(ku["kod_obce"]) if ku.get("kod_obce") else None),
+            district=str(ku["okres"]),
+            region=str(ku["kraj"]),
+            date=str(date or ""),
+            author=str(author or ""),
+        )
+
+
+@dataclass(frozen=True)
+class ContentMeasurement:
+    """Measured size of the variable-size sheet content.
+
+    ``legend_sizes`` maps a legend column count to the minimum (width, height)
+    in millimetres of legend plus notes block.
+    """
+
+    legend_sizes: Mapping[int, Tuple[float, float]]
+    notes_height_mm: float
+    legend_font_size: float
+
+
+class CheckStatus(str, Enum):
+    PASSED = "passed"
+    FAILED = "failed"
+    NOT_CHECKED = "not_checked"
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """Outcome of one validation check. ``NOT_CHECKED`` is never a success."""
+
+    name: str
+    status: CheckStatus
+    details: Tuple[str, ...] = ()
+
+    @property
+    def failed(self) -> bool:
+        return self.status == CheckStatus.FAILED
+
+
+@dataclass(frozen=True)
+class ValidationResult:
+    """All checks executed (or explicitly skipped) for one rendered sheet."""
+
+    checks: Tuple[CheckResult, ...]
+    missing_required_elements: Tuple[str, ...] = ()
+    invalid_overlaps: Optional[int] = None
+
+    @property
+    def failures(self) -> Tuple[CheckResult, ...]:
+        return tuple(check for check in self.checks if check.failed)
+
+    @property
+    def passed(self) -> bool:
+        return not self.failures
+
+    @property
+    def status(self) -> str:
+        return CheckStatus.PASSED.value if self.passed else CheckStatus.FAILED.value
+
+    def check(self, name: str) -> Optional[CheckResult]:
+        return next((item for item in self.checks if item.name == name), None)
+
+    def as_dict(self) -> Dict[str, str]:
+        return {item.name: item.status.value for item in self.checks}
+
+
+@dataclass(frozen=True)
+class OutputPaths:
+    """Final and temporary locations of one sheet's outputs."""
+
+    pdf: Path
+    png: Path
+    report: Path
+    temporary_pdf: Path
+    temporary_png: Path
+
+
+@dataclass(frozen=True)
+class ExportResult:
+    """Verified outputs of one sheet; created only when every export succeeded."""
+
+    paths: OutputPaths
+    pdf_status: str
+    png_status: str
+    pdf_dpi: int
+    png_dpi: int
+    png_size_px: Tuple[int, int] = field(default=(0, 0))
+
+    @property
+    def pdf_path(self) -> Path:
+        return self.paths.pdf
+
+    @property
+    def png_path(self) -> Path:
+        return self.paths.png

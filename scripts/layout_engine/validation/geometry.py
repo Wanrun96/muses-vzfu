@@ -1,10 +1,14 @@
-"""Geometric validation independent of PyQGIS."""
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+"""Geometric validation of planned and rendered layouts, independent of PyQGIS."""
 
 from __future__ import annotations
 
 from typing import List, Sequence
 
-from .models import LayoutCandidate, Rect
+from ..geometry.extent import extent_covers
+from ..geometry.scale import scale_matches
+from ..models import Bounds, CheckResult, CheckStatus, LayoutCandidate
 
 
 def validate_candidate(
@@ -44,11 +48,28 @@ def validate_candidate(
     return issues
 
 
-def count_overlaps(rectangles: Sequence[Rect]) -> int:
-    """Count intersecting pairs; fully contained labels/backgrounds are not passed."""
-    return sum(
-        1
-        for index, first in enumerate(rectangles)
-        for second in rectangles[index + 1 :]
-        if first.overlaps(second)
+def check_candidate_geometry(candidate: LayoutCandidate, bounds: Bounds) -> CheckResult:
+    issues = validate_candidate(candidate, bounds)
+    status = CheckStatus.FAILED if issues else CheckStatus.PASSED
+    return CheckResult("candidate_geometry", status, tuple(issues))
+
+
+def check_rendered_extent(rendered: Bounds, required: Bounds) -> CheckResult:
+    """QGIS may adjust a map item's extent; the territory must stay fully visible."""
+    if extent_covers(rendered, required):
+        return CheckResult("territory_extent", CheckStatus.PASSED)
+    return CheckResult(
+        "territory_extent",
+        CheckStatus.FAILED,
+        ("QGIS adjusted the map extent and clipped the requested territory",),
+    )
+
+
+def check_rendered_scale(rendered: float, expected: int) -> CheckResult:
+    if scale_matches(rendered, expected):
+        return CheckResult("map_scale", CheckStatus.PASSED)
+    return CheckResult(
+        "map_scale",
+        CheckStatus.FAILED,
+        ("QGIS rendered scale differs from the selected scale",),
     )
