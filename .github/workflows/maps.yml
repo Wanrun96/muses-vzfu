@@ -40,6 +40,25 @@ on:
         type: choice
         options: [sk, en]
         default: sk
+  # volanie z iného workflow (žiadosť cez formulár Issues: issue-maps.yml)
+  workflow_call:
+    inputs:
+      kod: {type: string, required: false}
+      nazov: {type: string, required: false}
+      obec: {type: string, required: false}
+      okres: {type: string, required: false}
+      kraj: {type: string, required: false}
+      autor: {type: string, required: false}
+      site: {type: string, required: false}
+      len_test: {type: boolean, required: false, default: false}
+      lang: {type: string, required: false, default: sk}
+    outputs:
+      pdf:
+        description: Počet vytvorených mapových listov PDF
+        value: ${{ jobs.maps.outputs.pdf }}
+      chyby:
+        description: Skripty, ktoré skončili chybou
+        value: ${{ jobs.maps.outputs.chyby }}
 
 permissions:
   contents: read
@@ -49,6 +68,13 @@ jobs:
     name: Mapy ${{ inputs.site || inputs.nazov || 'modra' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    # bezplatná VPN dovolí len jedno pripojenie: všetky výpočty (ručné aj z formulára) idú po jednom
+    concurrency:
+      group: proton-vpn
+      cancel-in-progress: false
+    outputs:
+      pdf: ${{ steps.pack.outputs.pdf }}
+      chyby: ${{ steps.pack.outputs.chyby }}
     env:
       IMAGE: qgis/qgis:4.2.3
       # cez VPN: ÚGKK (blokuje USA) a hlavný server Overpass (odmieta servery GitHub)
@@ -176,7 +202,9 @@ jobs:
         env:
           SITE: ${{ steps.site.outputs.name }}
           LANG_CLI: ${{ inputs.lang || 'sk' }}
-        run: docker exec -e SITE -e LANG_CLI qgis bash -c 'python3 run.py --site "$SITE" --lang "$LANG_CLI"'
+        run: |
+          set -o pipefail
+          docker exec -e SITE -e LANG_CLI qgis bash -c 'python3 run.py --site "$SITE" --lang "$LANG_CLI"' | tee /tmp/run.txt
 
       - name: Uloženie stiahnutých údajov do cache
         if: always() && steps.work.outputs.raw != ''
@@ -186,6 +214,7 @@ jobs:
           key: raw-${{ steps.site.outputs.name }}-${{ github.run_id }}
 
       - name: Balík výsledkov
+        id: pack
         if: always() && steps.site.outputs.name != ''
         env:
           SITE: ${{ steps.site.outputs.name }}
@@ -198,6 +227,8 @@ jobs:
             # pre každý skript koniec jeho výpisu (chyby a traceback)
             awk "/^===== /{if(n)for(i=1;i<=n;i++)print b[i]; n=0; print; next} {b[++n]=\$0; if(n>25){for(i=1;i<25;i++)b[i]=b[i+1]; n=25}} END{for(i=1;i<=n;i++)print b[i]}" log/run_*.log || true' | tee /tmp/pack.txt
           { echo "### Výsledky"; grep '^Mapové listy' /tmp/pack.txt; echo "Súbor na stiahnutie je nižšie v časti **Artifacts**."; } >> "$GITHUB_STEP_SUMMARY"
+          echo "pdf=$(grep -o 'PDF: [0-9]*' /tmp/pack.txt | tr -dc '0-9')" >> "$GITHUB_OUTPUT"
+          echo "chyby=$(grep -E ' (CHYBA|ERROR) ' /tmp/run.txt 2>/dev/null | awk '{print $1}' | paste -sd, -)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.site.outputs.name != ''

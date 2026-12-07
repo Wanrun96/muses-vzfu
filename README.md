@@ -1,10 +1,13 @@
+![CI](https://github.com/Wanrun96/muses-vzfu/actions/workflows/ci.yml/badge.svg)
 # Automatizované spracovanie MÚSES a VZFU v QGIS – ukážka pre k. ú. Modra
 
 English summary. Automated processing of MÚSES (local territorial system of ecological stability) and VZFU (general principles of functional land arrangement) for land consolidation projects in Slovakia. Python scripts for QGIS download public data (ÚGKK, VÚPOP, ŠGÚDŠ, LPIS, OpenStreetMap) and produce 39 A3 map sheets, spatial layers and balance tables for any cadastral area in about an hour. The example covers the cadastral area of Modra. Outputs are a working draft that requires field survey and expert review.
 
 Slovenčina | [English](README.en.md)
 
-Repozitár `muses-vzfu` obsahuje skripty v prostredí QGIS na prípravu podkladov k zadaniu z krajinného plánovania. Ukážkové spracovanie sa vzťahuje na katastrálne územie Modra v okrese Pezinok. Nastavenia v súboroch YAML umožňujú použiť postup aj pre ďalšie katastrálne územia na Slovensku.
+[![Spustiť výpočet máp](https://img.shields.io/badge/Spusti%C5%A5%20v%C3%BDpo%C4%8Det%20m%C3%A1p-pre%20va%C5%A1e%20k.%20%C3%BA.-2ea44f?style=for-the-badge)](https://github.com/Wanrun96/muses-vzfu/issues/new?template=vypocet-map.yml)
+
+Repozitár `muses-vzfu` obsahuje skripty v prostredí QGIS na prípravu podkladov k zadaniu z krajinného plánovania. Ukážkové spracovanie sa vzťahuje na katastrálne územie Modra v okrese Pezinok. Nastavenia v súboroch YAML umožňujú použiť postup aj pre ďalšie katastrálne územia na Slovensku. Mapy pre ľubovoľné katastrálne územie možno vypočítať aj priamo na serveroch GitHub bez inštalácie QGIS (pozri časť [Spustenie na GitHub](#spustenie-na-github-bez-inštalácie)).
 
 Spracovanie zahŕňa miestny územný systém ekologickej stability (MÚSES) a všeobecné zásady funkčného usporiadania územia (VZFU) v obvode projektu pozemkových úprav. Pre MÚSES sa zostavujú účelové mapy B_UM-1 až B_UM-7, výsledné mapy VM 1 až VM 3, výpočet koeficientu ekologickej stability (KES) a evidenčné listy prvkov. Časť VZFU zahŕňa prieskumy a rozbory, návrh poľných ciest, vymedzenie honov a ich funkčného využitia, spoločné a verejné zariadenia a bilančné tabuľky.
 
@@ -26,6 +29,7 @@ Ukážka pre k. ú. Modra slúži na dokumentáciu výpočtového postupu. Obvod
 | Navrhované hony | 58 honov, najväčší 58,8 ha; 12 zvyškových plôch na zatrávnenie |
 | Spoločné a verejné zariadenia bez viacnásobného započítania prekryvov | 636,2 ha; 14,0 % obvodu |
 | Čas spracovania na notebooku vrátane sťahovania údajov | Približne 45 min |
+| Čas spracovania na serveroch GitHub vrátane sťahovania údajov | Približne 45 min |
 
 | | |
 |---|---|
@@ -47,9 +51,9 @@ Kompletný súbor máp pre k. ú. Modra je uložený v [mapy/modra/](mapy/modra/
 
 ## Technické požiadavky
 
-- QGIS 4.x s GRASS. Postup bol testovaný vo verzii 4.2.3 v systéme Windows. Skripty používajú Python dodávaný s QGIS prostredníctvom `python-qgis.bat`; ďalšia inštalácia knižníc sa nevyžaduje.
-- Pripojenie na internet na sťahovanie údajov z verejných služieb. Objem vstupov dosahuje niekoľko stoviek MB na jedno katastrálne územie.
-- Približne 1 GB voľného miesta na jedno spracované územie.
+- Na spracovanie na vlastnom počítači: QGIS 4.x s GRASS. Postup bol testovaný vo verzii 4.2.3 v systéme Windows a v Linuxe (Docker obraz `qgis/qgis:4.2.3`). Vo Windows skripty používajú Python dodávaný s QGIS prostredníctvom `python-qgis.bat`; ďalšia inštalácia knižníc sa nevyžaduje. V Linuxe sa GRASS spúšťa príkazom `grass` a treba doinštalovať balíky `python3-yaml`, `python3-numpy`, `python3-scipy` a `python3-pil`.
+- Na spracovanie na serveroch GitHub nie je potrebná žiadna inštalácia (pozri časť [Spustenie na GitHub](#spustenie-na-github-bez-inštalácie)).
+- Pri spracovaní na vlastnom počítači: pripojenie na internet na sťahovanie údajov z verejných služieb (objem vstupov dosahuje niekoľko stoviek MB na jedno katastrálne územie) a približne 1 GB voľného miesta na jedno spracované územie.
 
 ## Spustenie
 
@@ -106,6 +110,34 @@ run.bat --site moje_ku --from muses     # od návrhu MÚSES ďalej (po ručnej �
 ```
 
 Stiahnuté vstupy sa pri opakovanom spustení používajú z lokálneho priečinka `work/<k_u>/data/raw/`. Opätovné stiahnutie konkrétneho súboru sa vyvolá jeho odstránením z tohto priečinka.
+
+Údaje OpenStreetMap sa sťahujú cez Overpass API. Ak hlavný server neodpovedá, skripty automaticky skúsia záložné zrkadlá. Vlastný server Overpass sa nastaví premennou prostredia `OVERPASS_URL`.
+
+### Spustenie na GitHub (bez inštalácie)
+
+Mapy možno vypočítať aj na serveroch GitHub. Výpočet prebieha v Docker kontajneri `qgis/qgis:4.2.3` s GRASS a nevyžaduje inštaláciu QGIS.
+
+**Pre každého (stačí účet GitHub):** tlačidlo **Spustiť výpočet máp** na začiatku tohto návodu otvorí formulár žiadosti (Issues → New issue → Výpočet máp MÚSES a VZFU). Vyplní sa kód a názov k. ú., okres a kraj a žiadosť sa odošle. Výpočet sa spustí automaticky a o približne 45 minút pribudne do žiadosti komentár s odkazom na súbor ZIP. Ak výpočet zlyhá alebo je zrušený, žiadosť sa zatvorí a znova otvorí (Close → Reopen) a výpočet sa spustí znova.
+
+**Pre správcov repozitára** je k dispozícii aj priame spustenie:
+
+1. V repozitári sa otvorí **Actions → Mapy MÚSES a VZFU → Run workflow**.
+2. Vyplní sa kód katastrálneho územia (6 číslic), názov k. ú. presne podľa katastra, okres a kraj. Obec a autor na mapách sú nepovinné. Namiesto týchto polí možno zadať existujúcu konfiguráciu zo `sites/`, napríklad `modra`.
+3. Po spustení výpočet trvá približne 45 minút. Pri opakovanom spustení pre to isté územie sa stiahnuté údaje použijú z cache a výpočet je rýchlejší.
+4. Výsledok je na stránke behu v časti **Artifacts** ako súbor ZIP s mapovými listami PDF, náhľadmi PNG, tabuľkami CSV, vrstvami GeoPackage a logom. Súbor je dostupný 30 dní.
+
+Obvod sa pri spustení na GitHub vždy odvodí z hranice katastrálneho územia po odpočítaní zastavaných plôch; vlastnú hranicu obvodu (`obvod_shp`) formulár neumožňuje nahrať. Ak niektorý krok zlyhá, chybové hlásenia sú vo výpise behu a v logu v súbore ZIP.
+
+Služby ÚGKK neprijímajú spojenia zo serverov GitHub, ktoré sa nachádzajú v USA. Požiadavky na ÚGKK a na hlavný server Overpass preto idú cez WireGuard VPN s výstupom v Európe; ostatná komunikácia ide priamo. Bezplatná VPN Proton dovoľuje len jedno pripojenie naraz, preto beží vždy iba jeden výpočet a ďalšie čakajú v poradí.
+
+Pri vlastnej kópii repozitára (fork) treba VPN nastaviť jednorazovo:
+
+1. Vytvorí sa bezplatný účet Proton VPN a v časti **Downloads → WireGuard configuration** sa stiahne konfigurácia pre Linux s bezplatným serverom v Európe (napríklad v Poľsku).
+2. Obsah súboru `.conf` sa vloží v repozitári do **Settings → Secrets and variables → Actions** ako tajomstvo `WG_CONFIG`.
+
+Súbor `.conf` obsahuje súkromný kľúč VPN. Ukladá sa iba do tajomstva repozitára a nezverejňuje sa.
+
+Pri každej zmene kódu sa automaticky spúšťajú kontroly (workflow `CI`): syntax skriptov, konfigurácie `sites/*.yaml` a testy spúšťača v systémoch Windows a Linux.
 
 ## Výpočtový postup
 
@@ -168,7 +200,11 @@ run_en.py, run_en.bat  anglické rozhranie spustenia
 README.en.md          anglická dokumentácia
 sites/                 nastavenia území (sablona.yaml, sablona.en.yaml, modra.yaml)
 scripts/               jednotlivé kroky (dajú sa spúšťať aj samostatne s premennou KP_SITE)
-tools/                 pomocné skripty (referenčný obrázok s mriežkou na ručnú digitalizáciu)
+tools/                 pomocné skripty (referenčný obrázok s mriežkou na ručnú digitalizáciu;
+                       site_from_inputs.py, issue_form.py – konfigurácia územia z formulárov GitHub)
+.github/workflows/     ci.yml – kontroly kódu; maps.yml – výpočet máp na serveroch GitHub;
+                       issue-maps.yml – výpočet zo žiadosti cez formulár Issues
+.github/ISSUE_TEMPLATE/ formulár žiadosti o výpočet máp
 docs/img/              náhľady príkladu
 mapy/modra/            zverejnené mapové listy Modry (PDF a PNG)
 work/                  pracovné priečinky (údaje a výstupy, nie sú v gite)
