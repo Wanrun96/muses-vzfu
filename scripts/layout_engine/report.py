@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
 """Structured layout quality reports."""
 
 from __future__ import annotations
@@ -6,7 +8,16 @@ import json
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from .models import LayoutCandidate
+from .context import LayoutContext
+from .models import (
+    CheckStatus,
+    ExportResult,
+    LayoutCandidate,
+    Template,
+    ValidationResult,
+)
+
+LEGACY_WARNING = "legacy fallback selected"
 
 
 def build_layout_report(
@@ -54,3 +65,62 @@ def write_layout_report(path: Path, report: Mapping[str, Any]) -> None:
         encoding="utf-8",
     )
     temporary.replace(path)
+
+
+def _failed(validation: ValidationResult, name: str) -> Optional[bool]:
+    """True/False from an executed check; None if the check did not run."""
+    check = validation.check(name)
+    if check is None or check.status == CheckStatus.NOT_CHECKED:
+        return None
+    return check.failed
+
+
+def report_warnings(candidate: LayoutCandidate, validation: ValidationResult) -> list:
+    """Legacy fallback notice plus every explicitly skipped check."""
+    warnings = [LEGACY_WARNING] if candidate.template == Template.LEGACY else []
+    for check in validation.checks:
+        if check.status == CheckStatus.NOT_CHECKED:
+            warnings.extend(check.details or ("%s not checked" % check.name,))
+    return warnings
+
+
+def build_sheet_report(
+    context: LayoutContext,
+    candidate: LayoutCandidate,
+    validation: ValidationResult,
+    exports: ExportResult,
+) -> dict:
+    """Report populated only from executed validation and verified exports."""
+    report = build_layout_report(
+        candidate,
+        context.content.identity.code,
+        validation.status,
+        exports.pdf_status,
+        exports.png_status,
+        warnings=report_warnings(candidate, validation),
+        invalid_overlaps=validation.invalid_overlaps,
+    )
+    report["legend_font_size"] = context.config.effective_legend_font_size
+    report["territory_size_mm2"] = round(candidate.territory_size_mm2, 2)
+    report["territory_clipped"] = _failed(validation, "territory_extent")
+    report["legend_overflow"] = _failed(validation, "legend_fit")
+    report["missing_required_elements"] = list(validation.missing_required_elements)
+    report["checks"] = validation.as_dict()
+    report["export"]["pdf_path"] = str(exports.pdf_path)
+    report["export"]["png_path"] = str(exports.png_path)
+    return report
+
+
+class ReportWriter:
+    """Writes ``<name>.layout.json`` next to the exported PDF."""
+
+    def write(
+        self,
+        context: LayoutContext,
+        candidate: LayoutCandidate,
+        validation: ValidationResult,
+        exports: ExportResult,
+    ) -> dict:
+        report = build_sheet_report(context, candidate, validation, exports)
+        write_layout_report(exports.paths.report, report)
+        return report
