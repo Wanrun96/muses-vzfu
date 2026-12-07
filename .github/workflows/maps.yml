@@ -40,6 +40,8 @@ on:
         type: choice
         options: [sk, en]
         default: sk
+  push:   # DOČASNE – skúšobný beh pre Modru
+    branches: [github-actions]
 
 permissions:
   contents: read
