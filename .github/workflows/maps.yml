@@ -75,6 +75,8 @@ jobs:
             | sudo tee /etc/wireguard/wg0.conf > /dev/null
           sudo chmod 600 /etc/wireguard/wg0.conf
           sudo wg-quick up wg0
+          # kontajner Docker má MTU 1500, tunel 1420: zmenšiť TCP MSS, inak sa veľké pakety stratia
+          sudo iptables -t mangle -A FORWARD -o wg0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
           echo "Výstup VPN:"; curl -s -m 20 https://ipinfo.io/json | grep -E '"(ip|city|country|org)"' || echo "  ipinfo.io cez tunel neodpovedá"
           sudo wg show wg0 | grep -E 'endpoint|allowed ips|handshake|transfer' || true
           if ! sudo wg show wg0 latest-handshakes | awk '{exit !($2 > 0)}'; then
@@ -117,7 +119,15 @@ jobs:
             fc-cache -f > /dev/null
             python3 -c "from qgis.core import Qgis; print(\"QGIS\", Qgis.version())"
             grass --version | head -1
-            fc-match Arial'
+            fc-match Arial
+            python3 - <<PY
+          import sys; sys.path.insert(0, "scripts")
+          import os; os.environ["KP_SITE"] = "modra"
+          from fetch import get
+          d = get("https://inspirews.skgeodesy.sk/geoserver/cp/ows?service=WFS&version=2.0.0&request=GetCapabilities", tries=1, timeout=60)
+          print("ÚGKK z kontajnera: OK,", len(d), "B")
+          PY
+          '
 
       - name: Konfigurácia územia
         if: inputs.len_test != true
