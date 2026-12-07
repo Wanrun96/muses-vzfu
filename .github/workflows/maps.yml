@@ -60,7 +60,7 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends \
-            python3-yaml python3-numpy python3-scipy python3-pil fonts-liberation zip > /dev/null
+            python3-yaml python3-numpy python3-scipy python3-pil fonts-liberation zip curl > /dev/null
           command -v grass >/dev/null || apt-get install -y -qq --no-install-recommends grass > /dev/null
           fc-cache -f > /dev/null
 
@@ -70,6 +70,26 @@ jobs:
           python3 -c "from qgis.core import Qgis; print('QGIS', Qgis.version())"
           grass --version | head -1
           fc-match Arial
+
+      - name: Dostupnosť dátových služieb
+        run: |
+          fail=0
+          for url in \
+            "https://inspirews.skgeodesy.sk/geoserver/cp/ows?service=WFS&request=GetCapabilities" \
+            "https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?service=WMS&request=GetCapabilities" \
+            "https://portal.vupop.sk/arcgis/rest/services?f=json" \
+            "https://ags.geology.sk/arcgis/rest/services?f=json" \
+            "https://overpass-api.de/api/status"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 20 -m 60 "$url" || true)
+            echo "$code  $url"
+            echo "| $code | ${url%%\?*} |" >> /tmp/hosts.md
+            case "$code" in 2*|3*) ;; *) fail=1 ;; esac
+          done
+          { echo "### Dostupnosť služieb zo servera GitHub"; echo "| HTTP | služba |"; echo "|---|---|"; cat /tmp/hosts.md; } >> "$GITHUB_STEP_SUMMARY"
+          if [ $fail = 1 ]; then
+            echo "::error::Niektoré dátové služby nie sú zo servera GitHub dostupné (000 = spojenie zlyhalo). Spracovanie by nedobehlo."
+            exit 1
+          fi
 
       - name: Konfigurácia územia
         id: site
