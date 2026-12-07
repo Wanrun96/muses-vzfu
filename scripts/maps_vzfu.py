@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
 # VZFU – maps of part A (prieskumy a rozbory) and part C (návrh); notes as in maps_all.py (generated or from sites/*.yaml)
+import os
 import sys, csv, math
 import maps_all as M
 from maps_all import *
@@ -10,8 +11,10 @@ os.makedirs(os.path.join(OUT, "VZFU"), exist_ok=True); os.makedirs(os.path.join(
 A, C = layout.PART_A, layout.PART_C
 
 def ovr(code, part, fname, title=None, kind="Účelová mapa"):
-    layout.OVR = {"code": code, "part": part, "fname": "VZFU/" + fname, "kind": kind}
-    if title: layout.OVR["title"] = title
+    overrides = {"code": code, "part": part, "fname": "VZFU/" + fname, "kind": kind}
+    if title:
+        overrides["title"] = title
+    layout.queue_sheet_overrides(overrides)
 
 def tab(name):
     return list(csv.reader(open(os.path.join(ROOT, "tabulky", name), encoding="utf-8-sig"), delimiter=";"))[1:]
@@ -429,4 +432,4 @@ if __name__ == "__main__":
             MAPS[a]()
         except Exception as e:
             import traceback; traceback.print_exc(); print("FAILED", a)
-        layout.OVR = {}
+        layout.clear_sheet_overrides()

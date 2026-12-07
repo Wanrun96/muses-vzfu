@@ -1,0 +1,21 @@
+name: Layout tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: check --select E,F scripts/layout_engine
+      - name: Check Python syntax
+        run: python -m py_compile scripts/layout.py scripts/layout_engine/*.py tests/test_layout_engine.py
+      - name: Run non-QGIS tests
+        run: python -m unittest -v tests.test_layout_engine tests.test_runner
