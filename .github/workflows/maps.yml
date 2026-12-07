@@ -53,7 +53,8 @@ jobs:
     timeout-minutes: 300
     env:
       IMAGE: qgis/qgis:4.2.3
-      UGKK_HOSTS: inspirews.skgeodesy.sk zbgisws.skgeodesy.sk
+      # cez VPN: ÚGKK (blokuje USA) a hlavný server Overpass (odmieta servery GitHub)
+      UGKK_HOSTS: inspirews.skgeodesy.sk zbgisws.skgeodesy.sk overpass-api.de
     steps:
       - uses: actions/checkout@v4
 

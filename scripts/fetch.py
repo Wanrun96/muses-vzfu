@@ -35,9 +35,15 @@ def overpass_query(ql, timeout=600):
     body = urllib.parse.urlencode({"data": ql}).encode()
     for url in OVERPASS:
         try:
-            return get(url, data=body, tries=2, timeout=timeout)
+            data = get(url, data=body, tries=2, timeout=timeout)
         except RuntimeError:
-            print("  Overpass nedostupný:", url)
+            print("  Overpass nedostupný:", url); continue
+        try:                 # niektoré zrkadlá vrátia 200 s HTML stránkou alebo chybou namiesto dát
+            if "elements" in json.loads(data):
+                return data
+        except ValueError:
+            pass
+        print("  Overpass neplatná odpoveď:", url, data[:150])
     raise RuntimeError("Overpass: žiadny server neodpovedal")
 
 
