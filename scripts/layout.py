@@ -211,7 +211,7 @@ class Sheet:
                 print("  notes moved into map frame", self.code, round(lh, 1))
         # north arrow + scale
         na = QgsLayoutItemPicture(lay)
-        na.setPicturePath(os.path.join(QGIS, "apps", "qgis", "svg", "arrows", "NorthArrow_02.svg"))
+        na.setPicturePath(os.path.join(QgsApplication.pkgDataPath(), "svg", "arrows", "NorthArrow_02.svg"))
         na.attemptMove(QgsLayoutPoint(MAP_X + 4, MAP_Y + 4)); na.attemptResize(QgsLayoutSize(14, 18))
         na.setLinkedMap(m); na.setNorthMode(QgsLayoutItemPicture.GridNorth); lay.addLayoutItem(na)
         bg = rect(MAP_X + 3, MAP_Y + MAP_H - 21, 80, 18, "#ffffff", "#ffffff", 0)

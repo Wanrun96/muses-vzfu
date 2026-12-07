@@ -154,12 +154,38 @@ jobs:
           echo "### Konfigurácia sites/$name.yaml" >> "$GITHUB_STEP_SUMMARY"
           { echo '```yaml'; grep -v '^\s*#' "sites/$name.yaml" | sed '/^\s*$/d' | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Cesta k pracovnému priečinku
+        if: inputs.len_test != true
+        id: work
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+        run: |
+          w=$(docker exec -e SITE qgis python3 -c "import os,sys; os.environ['KP_SITE']=os.environ['SITE']; sys.path.insert(0,'scripts'); import site_cfg; print(os.path.relpath(site_cfg.RAW, '/repo'))")
+          echo "raw=$w" >> "$GITHUB_OUTPUT"; echo "$w"
+
+      # Stiahnuté údaje sa ukladajú do cache: opakovaný beh pre to isté územie ich už nesťahuje.
+      # Pri podozrení na poškodené údaje: Actions -> Caches -> zmazať raw-<územie>-*.
+      - name: Obnovenie stiahnutých údajov z cache
+        if: inputs.len_test != true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.work.outputs.raw }}
+          key: raw-${{ steps.site.outputs.name }}-${{ github.run_id }}
+          restore-keys: raw-${{ steps.site.outputs.name }}-
+
       - name: Spracovanie (približne 1 hodina)
         if: inputs.len_test != true
         env:
           SITE: ${{ steps.site.outputs.name }}
           LANG_CLI: ${{ inputs.lang || 'sk' }}
         run: docker exec -e SITE -e LANG_CLI qgis bash -c 'python3 run.py --site "$SITE" --lang "$LANG_CLI"'
+
+      - name: Uloženie stiahnutých údajov do cache
+        if: always() && steps.work.outputs.raw != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.work.outputs.raw }}
+          key: raw-${{ steps.site.outputs.name }}-${{ github.run_id }}
 
       - name: Balík výsledkov
         if: always() && steps.site.outputs.name != ''
@@ -171,7 +197,8 @@ jobs:
             mkdir -p /repo/out && cd "$work"
             zip -qr /repo/out/vysledky.zip mapy tabulky log $(ls data/*.gpkg 2>/dev/null | grep -v zbgis_wms) || true
             echo "Mapové listy PDF: $(find mapy -name "*.pdf" | wc -l), náhľady PNG: $(find mapy -name "*.png" | wc -l)"
-            tail -n 60 log/run_*.log || true' | tee /tmp/pack.txt
+            # pre každý skript koniec jeho výpisu (chyby a traceback)
+            awk "/^===== /{if(n)for(i=1;i<=n;i++)print b[i]; n=0; print; next} {b[++n]=\$0; if(n>25){for(i=1;i<25;i++)b[i]=b[i+1]; n=25}} END{for(i=1;i<=n;i++)print b[i]}" log/run_*.log || true' | tee /tmp/pack.txt
           { echo "### Výsledky"; grep '^Mapové listy' /tmp/pack.txt; echo "Súbor na stiahnutie je nižšie v časti **Artifacts**."; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4

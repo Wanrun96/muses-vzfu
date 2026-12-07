@@ -56,7 +56,8 @@ def run_script(script, env, log, language="sk"):
         grass = find_grass()
         if not grass:
             print(cli_text("grass_missing", language)); return 1
-        cmd = [grass, "--tmp-project", "EPSG:5514", "--exec", "python", os.path.join(SCR, script.split()[1])]
+        py = "python" if os.name == "nt" else "python3"
+        cmd = [grass, "--tmp-project", "EPSG:5514", "--exec", py, os.path.join(SCR, script.split()[1])]
     else:
         cmd = [sys.executable, os.path.join(SCR, script)]
     t0 = time.time()
