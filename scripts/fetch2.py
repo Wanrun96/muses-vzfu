@@ -9,6 +9,7 @@ from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem as CR
 
 QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
+import atexit; atexit.register(app.exitQgis)   # bez exitQgis() QGIS na Linuxe pri skončení padá
 def tr(rect, dst):
     t = QgsCoordinateTransform(CRS("EPSG:5514"), CRS(dst), QgsProject.instance())
     return t.transformBoundingBox(rect)

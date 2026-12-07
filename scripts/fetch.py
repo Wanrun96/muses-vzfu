@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
 # Download data for the obvod from public Slovak GIS services (VÚPOP, ŠGÚDŠ): BPEJ, erosion, LPIS, geology, IG/HG
-import json, os, sys, urllib.request, urllib.parse, time, ssl
+import json, os, re, sys, urllib.request, urllib.parse, time, ssl
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import RAW, EXT
 ctx = ssl.create_default_context()
@@ -25,15 +25,15 @@ def get(url, data=None, tries=4, timeout=120):
 # Vlastný server: premenná prostredia OVERPASS_URL.
 OVERPASS = [u for u in [os.environ.get("OVERPASS_URL"),
                         "https://overpass-api.de/api/interpreter",
+                        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
                         "https://overpass.private.coffee/api/interpreter",
-                        "https://overpass.kumi.systems/api/interpreter",
-                        "https://maps.mail.ru/osm/tools/overpass/api/interpreter"] if u]
+                        "https://overpass.kumi.systems/api/interpreter"] if u]
 
 
 def overpass_query(ql, timeout=600):
     """Výsledok dotazu Overpass QL (bytes) z prvého servera, ktorý odpovie."""
     body = urllib.parse.urlencode({"data": ql}).encode()
-    for url in OVERPASS:
+    for url in OVERPASS + OVERPASS:          # dve kolá: servery býva krátko preťažené
         try:
             data = get(url, data=body, tries=2, timeout=timeout)
         except RuntimeError:
@@ -43,7 +43,9 @@ def overpass_query(ql, timeout=600):
                 return data
         except ValueError:
             pass
-        print("  Overpass neplatná odpoveď:", url, data[:150])
+        msg = re.findall(rb"<strong[^>]*>(.*?)</strong>\s*:?\s*(.*?)</p>", data, re.S)
+        print("  Overpass neplatná odpoveď:", url, b" ".join(b" ".join(m) for m in msg)[:300] or data[:150])
+        time.sleep(15)
     raise RuntimeError("Overpass: žiadny server neodpovedal")
 
 

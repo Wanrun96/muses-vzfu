@@ -10,6 +10,8 @@ from qgis.core import *
 QgsApplication.setPrefixPath(QGIS_PREFIX, True)
 _app = QgsApplication([], False)
 _app.initQgis()
+import atexit
+atexit.register(_app.exitQgis)   # bez exitQgis() QGIS na Linuxe pri skončení padá (návratový kód -11)
 sys.path.append(QGIS_PLUGINS)
 import processing
 from processing.core.Processing import Processing

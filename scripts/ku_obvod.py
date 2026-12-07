@@ -11,6 +11,7 @@ from fetch import get, overpass_query
 from qgis.core import *
 QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
+import atexit; atexit.register(app.exitQgis)   # bez exitQgis() QGIS na Linuxe pri skončení padá
 CRS = QgsCoordinateReferenceSystem("EPSG:5514")
 
 if cfg("obvod_shp"):
