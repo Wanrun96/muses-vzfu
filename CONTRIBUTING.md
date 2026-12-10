@@ -319,7 +319,6 @@ Maintain these documents as responsibilities mature (avoid duplicating contradic
 | `DATA_SOURCES.md` | Dataset register, licenses, metadata, source precedence, coverage |
 | `VALIDATION.md` | Test design, scientific validation protocol, evidence and limitations |
 | `CHANGELOG.md` | User-facing changes, fixes and methodological migrations |
-| `AGENTS.md` | Concise mandatory instructions for AI coding agents |
 | `CITATION.cff` | Software citation, authors, version and DOI once issued |
 | `SECURITY.md` / `CODE_OF_CONDUCT.md` | Security reporting and contributor conduct |
 | `LICENSE` | GPL-3.0-only software license and attribution guidance |
@@ -377,4 +376,4 @@ The project remains MÚSES & VZFU in the current roadmap. After v1.0, additional
 
 ## 23. Instructions for AI coding agents
 
-Read `CONTRIBUTING.md` and `AGENTS.md` before editing. Inspect the repository and current branch, not just old conversation summaries. Implement the assigned task and report exact changes and evidence. Preserve scientific behavior during refactoring. Do not invent references, input data, measurements, execution results, tests or acceptance. State limitations honestly. Do not create a competing architecture, unnecessarily increase the number of modules, rewrite the repository in another language, or broaden the scope to full PPÚ without approval. Use Python/PyQGIS. The objective is maintainable, scientifically defensible, reproducible software and useful maps — not more code.
+Read `CONTRIBUTING.md` before editing. Inspect the repository and current branch, not just old conversation summaries. Implement the assigned task and report exact changes and evidence. Preserve scientific behavior during refactoring. Do not invent references, input data, measurements, execution results, tests or acceptance. State limitations honestly. Do not create a competing architecture, unnecessarily increase the number of modules, rewrite the repository in another language, or broaden the scope to full PPÚ without approval. Use Python/PyQGIS. The objective is maintainable, scientifically defensible, reproducible software and useful maps — not more code.

@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Graphic scale bar with its numeric ``M 1 : n`` label.
 
-The bar's segment length follows the frame width (``scale_bar_spec``); its
-white background is sized to the bar QGIS actually draws, so the last
-distance label never sticks out over the map.
+The bar's segment length follows the frame width and the measured width of
+its tick labels (``scale_bar_spec``); its white background is sized to the
+bar QGIS actually draws, so the last distance label never sticks out over
+the map.
 """
 
 from __future__ import annotations
@@ -38,6 +39,10 @@ class ScaleBarComponent:
         bar.setNumberOfSegmentsLeft(0)
         bar.setHeight(BAR_HEIGHT_MM)
         return bar
+
+    def label_size_pt(self, session: RenderSession) -> float:
+        """Font size (pt) QGIS uses for the tick labels of a new scale bar."""
+        return float(self._bar(session, 1000.0, 1).textFormat().size())
 
     def background_size(
         self, session: RenderSession, segment: float, segments: int

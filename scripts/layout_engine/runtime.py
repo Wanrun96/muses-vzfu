@@ -9,9 +9,9 @@ This is the only package module that reads the pipeline's site globals
 from __future__ import annotations
 
 import os
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
-from qgis.core import QgsProject
+from qgis.core import QgsFeatureRequest, QgsGeometry, QgsProject, QgsRectangle
 
 from .engine import EngineSettings, LayoutEngine
 from .export.manager import ExportManager
@@ -46,6 +46,17 @@ def create_engine(
         exporter=ExportManager(write_pdf, write_png),
         reporter=ReportWriter(),
         boundary_loader=lambda: layer_source.vector("obvod"),
+        tile_filter=boundary_intersects,
+    )
+
+
+def boundary_intersects(boundary: Any, bounds: Tuple[float, ...]) -> bool:
+    """True if any study-area polygon intersects the rectangle ``bounds``."""
+    rectangle = QgsGeometry.fromRect(QgsRectangle(*bounds))
+    request = QgsFeatureRequest().setFilterRect(QgsRectangle(*bounds))
+    return any(
+        feature.geometry().intersects(rectangle)
+        for feature in boundary.getFeatures(request)
     )
 
 

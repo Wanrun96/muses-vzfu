@@ -88,6 +88,10 @@ class LegendComponent:
                 QgsMapLayerLegendUtils.setLegendNodeUserLabel(node, index, wrapped)
         legend.model().refreshLayerLegend(node)
 
+    def set_label_size(self, legend: Any, label_size: float) -> None:
+        """Restyle the legend for a label size (measuring or a candidate's font)."""
+        self._style(legend, label_size)
+
     def _style(self, legend: Any, label_size: float) -> None:
         typography = self._typography
         sizes = {
@@ -133,6 +137,8 @@ class LegendComponent:
         # measured), so the opaque panel boxes are added after it. Raise it
         # above them or it is drawn hidden under the white panel background.
         session.layout.moveItemToTop(legend)
+        if candidate.legend_font_size is not None:
+            self._style(legend, candidate.legend_font_size)
         legend.setColumnCount(candidate.legend_columns)
         legend.attemptMove(QgsLayoutPoint(legend_rect.x, legend_rect.y))
         legend.adjustBoxSize()

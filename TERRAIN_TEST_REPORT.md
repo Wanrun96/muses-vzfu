@@ -1,166 +1,166 @@
-# Отчёт: тестирование muses-vzfu на разных типах рельефа и устранение ошибок
+# Report: testing muses-vzfu on different terrain types and fixing failures
 
-Дата: 07.12.2026
+Date: 2026-12-07
 
-Репозиторий: `muses-vzfu`. Изменения не закоммичены и не запушены, они есть только в рабочей папке.
+Repository: `muses-vzfu`. The changes are not committed or pushed; they exist only in the working folder.
 
-## 1. Цель и методика
+## 1. Goal and method
 
-Скрипт разрабатывали и проверяли на двух к. ú.: Modra и Dohňany. Оба лежат в холмистой местности с дубово-грабовыми лесами. Цель теста: выяснить, где скрипт ломается на других геоморфологических типах территории Словакии.
+The script was developed and checked on two cadastral areas (k. ú.): Modra and Dohňany. Both lie in hilly country with oak–hornbeam forests. The goal of the test was to find where the script breaks on other geomorphological terrain types of Slovakia.
 
-- Для каждого типа взята одна обец. Конфиги минимальные (`sites/t*.yaml`): только код к. ú., без своего PPV и без shp обвода. Так проверяется поведение «из коробки».
-- Обвод в тестах строится автоматически: граница к. ú. минус застроенные территории (шаг `obvod_ku`).
-- До тестов была отдельно прогнана **Trstená** (Oravská kotlina, sites/trstena.yaml), уже со своим PPV.
-- Логи лежат в `work/_tests/<site>.out`, `.err` и `work/<site>/log/`. Сводка — в work/\_tests/summary.txt.
+- One obec was taken for each type. The configurations are minimal (`sites/t*.yaml`): only the k. ú. code, no custom PPV and no obvod shapefile. This tests the out-of-the-box behaviour.
+- In the tests the obvod is built automatically: the k. ú. boundary minus built-up areas (step `obvod_ku`).
+- Before the tests, **Trstená** (Oravská kotlina, sites/trstena.yaml) was run separately, already with its own PPV.
+- Logs are in `work/_tests/<site>.out`, `.err` and `work/<site>/log/`. The summary is in work/\_tests/summary.txt.
 
-### Тестовые территории
+### Test areas
 
-| **#** | **К. ú. (код)**             | **Тип рельефа**                  | **Чем территория рискованна для скрипта**              | **Результат**                            |
-| ----- | --------------------------- | -------------------------------- | ------------------------------------------------------ | ---------------------------------------- |
-| –     | Trstená (865478)            | Oravská kotlina                  | высота, хвойные леса, водохранилище, город, граница PL | ✅ 39 карт, ошибки в результатах          |
-| t01   | Topoľnica (863912)          | Podunajská rovina                | равнина, ветровая эрозия, каналы                       | ⛔ не досчитан (Overpass)                 |
-| t02   | Číčov (809527)              | Podunajská rovina, Дунай         | пойменные леса, рукава, граница HU                     | ⛔ не досчитан (Overpass)                 |
-| t03   | Borský Mikuláš (803804)     | Záhorská nížina                  | пески, сосна, ветровая эрозия                          | ⛔ не досчитан (Overpass)                 |
-| t04   | Leles (831271)              | Východoslovenská nížina          | низина без вершин, мелиорация, граница UA              | ✅ 39 карт (после исправления `bpv`)      |
-| t05   | Bučany (807109)             | Trnavská pahorkatina             | лёсс, почти без леса                                   | ⛔ не досчитан (Overpass)                 |
-| t06   | Sebechleby (854506)         | Krupinská planina                | вулканическое плато, виноградники                      | ✅ 36/39 карт (прервано закрытием сессии) |
-| t07   | Štiavnické Bane (861197)    | Štiavnické vrchy                 | вулканиты, тайхи, горный ландшафт                      | ⛔ не досчитан (Overpass)                 |
-| t08   | Silica (855499)             | Slovenský kras                   | карстовое плато, нет водотоков                         | ⛔ не досчитан                            |
-| t09   | Hrabušice (818909)          | Hornádska kotlina, Slovenský raj | национальный парк, ельники                             | ✅ 39 карт, ошибки в результатах          |
-| t10   | Klokočov (824551)           | Turzovská vrchovina              | флиш, kopanice, граница CZ/PL                          | ⛔ не досчитан (Overpass)                 |
-| t11   | Ždiar (874132)              | Spišská Magura, Belianske Tatry  | высокогорье, граница PL                                | ⛔ не досчитан (Overpass)                 |
-| t12   | Tatranská Javorina (874108) | Vysoké Tatry                     | почти без сельхозземель, TANAP                         | ⛔ не досчитан (Overpass)                 |
-| t13   | Zemplínska Teplica (873217) | Slanské vrchy, Košická kotlina   | вулканиты и котловина                                  | ⛔ не досчитан (Overpass)                 |
+| **#** | **K. ú. (code)**            | **Terrain type**                 | **Why the area is risky for the script**                  | **Result**                                  |
+| ----- | --------------------------- | -------------------------------- | --------------------------------------------------------- | ------------------------------------------- |
+| –     | Trstená (865478)            | Oravská kotlina                  | altitude, coniferous forests, reservoir, town, PL border  | ✅ 39 maps, errors in the results            |
+| t01   | Topoľnica (863912)          | Podunajská rovina                | plain, wind erosion, canals                               | ⛔ not completed (Overpass)                  |
+| t02   | Číčov (809527)              | Podunajská rovina, Danube        | floodplain forests, side arms, HU border                  | ⛔ not completed (Overpass)                  |
+| t03   | Borský Mikuláš (803804)     | Záhorská nížina                  | sands, pine, wind erosion                                 | ⛔ not completed (Overpass)                  |
+| t04   | Leles (831271)              | Východoslovenská nížina          | lowland without peaks, drainage, UA border                | ✅ 39 maps (after the `bpv` fix)             |
+| t05   | Bučany (807109)             | Trnavská pahorkatina             | loess, almost no forest                                   | ⛔ not completed (Overpass)                  |
+| t06   | Sebechleby (854506)         | Krupinská planina                | volcanic plateau, vineyards                               | ✅ 36/39 maps (interrupted by session close) |
+| t07   | Štiavnické Bane (861197)    | Štiavnické vrchy                 | volcanics, tajchy, mountain landscape                     | ⛔ not completed (Overpass)                  |
+| t08   | Silica (855499)             | Slovenský kras                   | karst plateau, no watercourses                            | ⛔ not completed                             |
+| t09   | Hrabušice (818909)          | Hornádska kotlina, Slovenský raj | national park, spruce forests                             | ✅ 39 maps, errors in the results            |
+| t10   | Klokočov (824551)           | Turzovská vrchovina              | flysch, kopanice, CZ/PL border                            | ⛔ not completed (Overpass)                  |
+| t11   | Ždiar (874132)              | Spišská Magura, Belianske Tatry  | high mountains, PL border                                 | ⛔ not completed (Overpass)                  |
+| t12   | Tatranská Javorina (874108) | Vysoké Tatry                     | almost no farmland, TANAP                                 | ⛔ not completed (Overpass)                  |
+| t13   | Zemplínska Teplica (873217) | Slanské vrchy, Košická kotlina   | volcanics and basin                                       | ⛔ not completed (Overpass)                  |
 
-Тест остановлен по решению пользователя. Обцí со статусом ⛔ упали на загрузке данных ещё до правок из раздела 2; с исправленной загрузкой их не перезапускали. После исправлений их можно перезапустить тем же раннером (раздел 5).
-
----
-
-## 2. Исправленные ошибки (прогон падал)
-
-### 2.1 Overpass (OSM) перегружен: загрузка падает
-
-- **Симптом:** `RuntimeError: https://overpass-api.de/api/interpreter` после ответов `HTTP 502 / 504 / 429`. Падали шаги `ku_obvod.py` и `fetch2.py`, это 9 из 12 падений в первом заходе.
-- **Причина:** `get()` в scripts/fetch.py делал 4 попытки с паузой 3 с к одному серверу. Запросы большие (обвод + 9 km), и Overpass часто перегружен. Кроме того, Overpass иногда возвращает `200 OK` с `"remark": "runtime error"`, и такой неполный ответ принимался как нормальный.
-- **Исправление:**
-  - В `fetch.py` добавлена функция `overpass_query(ql)`. Она перебирает 3 зеркала (`overpass-api.de`, `overpass.kumi.systems`, `overpass.private.coffee`), делает до 4 раундов с паузами 60 / 120 / 180 с и отбрасывает ответы с `runtime error` или `timed out` в `remark`.
-  - Все обращения к Overpass в `fetch2.py` и `ku_obvod.py` переведены на `overpass_query()`.
-- **Проверка:** выполнялась частично. Через функцию прошли запросы `bpv` для Leles (поиск вершин в радиусе 15 km). Полные загрузки OSM через зеркала не проверены, потому что тест был остановлен.
-
-### 2.2 Пустой файл после обрыва загрузки блокирует повторный запуск
-
-- **Симптом:** при повторном запуске `json.decoder.JSONDecodeError: Expecting value: line 1 column 1` в `ku_obvod.py`. Так упали 8 сайтов во втором заходе.
-- **Причина:** в scripts/ku_obvod.py было написано `open(out, "wb").write(get(...))`. Python сначала создаёт пустой файл и только потом скачивает. Если скачивание падает, пустой `osm_intravilan.json` остаётся на диске, а следующий запуск видит, что файл есть, и пропускает загрузку.
-- **Исправление:** сначала `data = get(...)` / `overpass_query(...)`, потом запись. Так сделано для `ku_hranica.geojson` и `osm_intravilan.json`. Пустые файлы удалены из всех тестовых папок.
-
-### 2.3 Низины: нет вершин OSM, поэтому не считается поправка высот Bpv
-
-- **Симптом (Leles):** `Málo kót OSM (0) – zadaj bpv_offset ručne`. Следом каскадом падали `build_design`, `step3_kes`, `step3_ev`, `build_vzfu`, `maps_all` и `maps_vzfu`.
-- **Причина:** scripts/bpv_offset.py оценивает разность «DMR (эллипсоидальная высота) − Bpv» по вершинам `natural=peak` внутри DMR обвода. На Podunajská, Východoslovenská и Záhorská nížina таких вершин нет. Это первая настоящая ошибка, связанная с типом рельефа.
-- **Исправление:** если внутри DMR меньше 3 вершин, скрипт ищет вершины OSM в радиусе 15, затем 30, затем 60 km от центра обвода. Для 12 ближайших он скачивает тайл DMR 5.0 размером 60 × 60 m через WCS ÚGKK и берёт максимум. Выбросы отсекаются как раньше (30–60 m). В лог пишется источник оценки.
-- **Проверка:** на Leles получилось `39,7 m`, медиана по 10 вершинам в радиусе 15 km, разброс 37,5–40,4. Для востока Словакии значение правдоподобное (на западе 42–44 m). После этого Leles досчитался до конца.
-
-### 2.4 Каскад ошибок после падения обязательного шага
-
-- **Симптом:** после падения `bpv` или загрузки прогон продолжался, и следующие шаги падали один за другим. В логе получалось 7 ошибок вместо одной.
-- **Исправление:** в run.py к обязательным шагам добавлены `stiahnut` и `bpv`. Если такой шаг упал, прогон останавливается с сообщением «Krok je nutný…».
-
-### Изменённые файлы
-
-| **Файл**              | **Изменение**                                                  |
-| --------------------- | -------------------------------------------------------------- |
-| scripts/fetch.py      | +`overpass_query()`, список зеркал                             |
-| scripts/fetch2.py     | Overpass через `overpass_query()`                              |
-| scripts/ku_obvod.py   | Overpass через `overpass_query()`; запись файла после загрузки |
-| scripts/bpv_offset.py | поиск дальних вершин и тайлы DMR                               |
-| `run.py`              | `stiahnut` и `bpv` стали обязательными шагами                  |
-
-Откатить все изменения: `git checkout -- run.py scripts/`.
+The test was stopped at the user's decision. The obce marked ⛔ failed while downloading data, before the fixes in section 2; they were not rerun with the fixed download. After the fixes they can be rerun with the same runner (section 5).
 
 ---
 
-## 3. Неисправленные ошибки (прогон проходит, но результат неверный)
+## 2. Fixed failures (the run crashed)
 
-Отсортированы по влиянию на результат.
+### 2.1 Overpass (OSM) overloaded: the download fails
 
-### 3.1 Историческая карта B_UM-7 не распознаёт лес — **критично**
+- **Symptom:** `RuntimeError: https://overpass-api.de/api/interpreter` after `HTTP 502 / 504 / 429` responses. The steps `ku_obvod.py` and `fetch2.py` failed; this was 9 of the 12 failures in the first pass.
+- **Cause:** `get()` in scripts/fetch.py made 4 attempts with a 3 s pause against a single server. The queries are large (obvod + 9 km), and Overpass is often overloaded. In addition, Overpass sometimes returns `200 OK` with `"remark": "runtime error"`, and such an incomplete response was accepted as valid.
+- **Fix:**
+  - `fetch.py` gained `overpass_query(ql)`. It cycles through 3 mirrors (`overpass-api.de`, `overpass.kumi.systems`, `overpass.private.coffee`), makes up to 4 rounds with pauses of 60 / 120 / 180 s and rejects responses with `runtime error` or `timed out` in `remark`.
+  - All Overpass calls in `fetch2.py` and `ku_obvod.py` now use `overpass_query()`.
+- **Check:** partial. The `bpv` queries for Leles (peak search within 15 km) went through the function. Full OSM downloads through the mirrors were not checked because the test was stopped.
 
-| **К. ú.**  | **Лес 1876–1884 по скрипту** | **Сейчас** |
-| ---------- | ---------------------------- | ---------: |
-| Hrabušice  | **0 %** (98 % «пашня»)       |       75 % |
-| Sebechleby | **0,4 %** (97 % «пашня»)     |       47 % |
-| Leles      | 8,5 %                        |       43 % |
-| Trstená    | 16 %                         |       46 % |
+### 2.2 An empty file left by an interrupted download blocks the rerun
 
-- **Причина:** scripts/hist_detect.py:75 считает лесом только места, где в радиусе 150 m есть не меньше 2 кружков (значок лиственного леса). Пороги размеров значков (строка 36) подобраны по тайлам Dohňany.
-  - Значки хвойного леса не распознаются вообще (Орава, Slovenský raj).
-  - В Sebechleby лес был лиственный, и он всё равно не распознан. Значит, пороги размеров не переносятся на другие листы и тайлы.
-  - Всё, что не распознано, по умолчанию становится пашней.
-- **Предлагаемое исправление:**
-  1. Добавить распознавание значков хвойного леса.
-  2. Сделать пороги размеров значков относительными (по масштабу тайла) или вынести их в `sites/*.yaml`.
-  3. Не записывать нераспознанное в «пашню»: выделить его как «не определено, проверить».
-  4. Как временную меру — проверка: если исторический лес меньше 20 % от нынешнего, выводить предупреждение в лог и в примечание на карте.
+- **Symptom:** on rerun, `json.decoder.JSONDecodeError: Expecting value: line 1 column 1` in `ku_obvod.py`. 8 sites failed this way in the second pass.
+- **Cause:** scripts/ku_obvod.py had `open(out, "wb").write(get(...))`. Python creates the empty file first and only then downloads. If the download fails, an empty `osm_intravilan.json` stays on disk, and the next run sees the file and skips the download.
+- **Fix:** first `data = get(...)` / `overpass_query(...)`, then write. Done for `ku_hranica.geojson` and `osm_intravilan.json`. Empty files were removed from all test folders.
 
-### 3.2 Современная водная поверхность попадает в 1880-е — **критично для территорий с водохранилищами**
+### 2.3 Lowlands: no OSM peaks, so the Bpv height offset is not computed
 
-- **Симптом (Trstená):** Oravská priehrada, построенная в 1950-х, на карте 1876–1884 показана как «vodné toky» площадью 467 ha.
-- **Причина:** scripts/build_hist.py:33. Если ось потока не обведена вручную, историческая вода берётся из VM 1 по кодам `(9, 10)`, а код 9 — это водные площади, включая водохранилища.
-- **Исправление:** брать только код 10 (водотоки) или распознавать воду по синему цвету на III. VM. Водохранилища в историческом слое классифицировать по значкам, как всё остальное.
+- **Symptom (Leles):** `Málo kót OSM (0) – zadaj bpv_offset ručne`. It was followed by a cascade of failures in `build_design`, `step3_kes`, `step3_ev`, `build_vzfu`, `maps_all` and `maps_vzfu`.
+- **Cause:** scripts/bpv_offset.py estimates the difference "DMR (ellipsoidal height) − Bpv" from `natural=peak` points inside the obvod DMR. Podunajská, Východoslovenská and Záhorská nížina have no such peaks. This is the first real terrain-type failure.
+- **Fix:** if the DMR contains fewer than 3 peaks, the script searches OSM peaks within 15, then 30, then 60 km of the obvod centre. For the 12 nearest it downloads a 60 × 60 m DMR 5.0 tile through the ÚGKK WCS and takes the maximum. Outliers are cut as before (30–60 m). The log records the source of the estimate.
+- **Check:** Leles gave `39.7 m`, the median of 10 peaks within 15 km, spread 37.5–40.4. This is plausible for eastern Slovakia (42–44 m in the west). Leles then ran to completion.
 
-### 3.3 Застройка не вырезается из обвода, если в OSM нет landuse — **критично**
+### 2.4 Failure cascade after a mandatory step fails
 
-- **Симптом:** Hrabušice — исключено 0 ha, вся деревня внутри обвода. Trstená — исключено 30 ha, остальной город внутри обвода. В Sebechleby сработало (58 ha), потому что там landuse в OSM размечен.
-- **Причина:** scripts/ku_obvod.py берёт застройку только из `landuse=residential|commercial|industrial…` в OSM, а разметка OSM по Словакии неравномерная.
-- **Исправление:** дополнительно использовать здания (`building`, они уже скачиваются в `osm.json`) с буфером 30–50 m и замыканием, а также слой застройки ZBGIS. Предупреждать в логе, если застройка меньше, например, 1 % площади к. ú. при наличии сотен зданий.
-- **Последствия:** искажаются все балансы VM 1, KES, хоны и SZO.
+- **Symptom:** after `bpv` or the download failed, the run went on and the following steps failed one after another. The log showed 7 errors instead of one.
+- **Fix:** run.py now treats `stiahnut` and `bpv` as mandatory steps. If such a step fails, the run stops with the message "Krok je nutný…".
 
-### 3.4 PPV по умолчанию подходит только для холмов — **важно**
+### Changed files
 
-- **Симптом:** на всех тестах без своего PPV преобладают «karpatské dubovo-hrabové lesy (C)». Так было в Hrabušice (котловина на 550+ m, ельники), в Leles (низина, должны быть пойменные леса) и в Sebechleby.
-- **Причина:** `PPV_DEFAULT` в scripts/site_cfg.py:122. Правила основаны на абсолютной высоте и IG-районах, а пороги подобраны по Dohňany.
-- **Исправление:** набор пресетов PPV по типу территории (`nizina`, `pahorkatina`, `kotlina`, `hory`). Пресет выбирается автоматически по высоте и уклону обвода, а явная настройка в yaml имеет приоритет. В примечание карты B_UM-6 выводить предупреждение, что используется пресет.
+| **File**              | **Change**                                                         |
+| --------------------- | ------------------------------------------------------------------ |
+| scripts/fetch.py      | +`overpass_query()`, mirror list                                   |
+| scripts/fetch2.py     | Overpass through `overpass_query()`                                |
+| scripts/ku_obvod.py   | Overpass through `overpass_query()`; file written after download   |
+| scripts/bpv_offset.py | search for distant peaks and DMR tiles                             |
+| `run.py`              | `stiahnut` and `bpv` became mandatory steps                        |
 
-### 3.5 Хвойные леса штрафуются в KES даже там, где они коренные — **важно**
-
-- **Симптом:** S = 3 вместо 4 у ельников: Hrabušice 486 ha, Trstená 196 ha.
-- **Причина:** scripts/step3_kes.py:51. Хвойные, найденные по ортофото, всегда считаются непервичными.
-- **Исправление:** не штрафовать, если в PPV для этого места есть ель или пихта (по `dreviny`). Сейчас это можно сделать только вручную через `kes.ihlicnany: false`.
-
-### 3.6 Нумерация одинаковых названий биоцентров — **мелочь**
-
-- **Симптом (Leles):** «Borzva II», «Borzva III», «Borzva IIII», «Borzva IIIII», «Borzva IIIIII».
-- **Причина:** scripts/build_design.py:107 использует `"I" * n` вместо римских цифр.
-- **Исправление:** нормальные римские цифры (IV, V, VI…) или арабские («Borzva 4»).
-
-### 3.7 В названия попадают топонимы из-за границы — **мелочь**
-
-- **Симптом (Trstená):** MBc 2 назван «Niżni Koniec» (точка OSM в Польше).
-- **Причина:** scripts/build_design.py:98 берёт точки `place` на расстоянии до 300 m от обвода без проверки страны.
-- **Исправление:** брать только точки внутри к. ú. (или внутри границы SR).
-
-### 3.8 Тексты, зашитые под холмы — **косметика**
-
-- scripts/build_design.py:142 — у каждого MBc «lesík a NDV (dub, hrab, buk)».
-- scripts/step3_ev.py:85 — каждый MBk в evidenčných listoch описан как «podhorský potok».
-- scripts/step3_kes.py:92 — подпись лесов «listnaté a zmiešané s prevahou listnáčov».
-- **Исправление:** формировать эти тексты из PPV (`dreviny`) и из уклона и высоты элемента.
-
-### 3.9 Медленный `build_design` на больших к. ú. — **производительность**
-
-- Trstená: 48 мин (5 093 ha, 213 существующих IP). Hrabušice и Leles заметно быстрее.
-- Вероятная причина — многократные `unaryUnion`/`difference` в цикле по interakčným prvkom. Не профилировалось.
+Revert all changes: `git checkout -- run.py scripts/`.
 
 ---
 
-## 4. Ограничения метода, которые подтвердились (уже описаны в README)
+## 3. Unfixed errors (the run completes, but the result is wrong)
 
-- **Ветрозащитные полосы не проектируются.** На Podunajská и Záhorská nížina это пробел. Эти обцí не досчитались, поэтому подтвердить на данных не удалось.
-- **Názvy prvkov RÚSES, вид леса, инвазивные виды** — нужны полевые исследования и текст RÚSES.
+Sorted by impact on the result.
+
+### 3.1 Historical map B_UM-7 does not recognise forest — **critical**
+
+| **K. ú.**  | **Forest 1876–1884 per script** | **Today** |
+| ---------- | ------------------------------- | --------: |
+| Hrabušice  | **0 %** (98 % "arable")         |      75 % |
+| Sebechleby | **0.4 %** (97 % "arable")       |      47 % |
+| Leles      | 8.5 %                           |      43 % |
+| Trstená    | 16 %                            |      46 % |
+
+- **Cause:** scripts/hist_detect.py:75 treats as forest only places with at least 2 circles (the deciduous forest symbol) within 150 m. The symbol size thresholds (line 36) were tuned on Dohňany tiles.
+  - Coniferous forest symbols are not recognised at all (Orava, Slovenský raj).
+  - In Sebechleby the forest was deciduous and still not recognised. So the size thresholds do not transfer to other sheets and tiles.
+  - Everything unrecognised becomes arable land by default.
+- **Proposed fix:**
+  1. Add recognition of coniferous forest symbols.
+  2. Make the symbol size thresholds relative (to the tile scale) or move them to `sites/*.yaml`.
+  3. Do not write unrecognised areas as "arable": mark them as "undetermined, check".
+  4. As a temporary measure, a check: if historical forest is below 20 % of today's, print a warning to the log and to the map note.
+
+### 3.2 Modern water bodies appear in the 1880s — **critical for areas with reservoirs**
+
+- **Symptom (Trstená):** Oravská priehrada, built in the 1950s, is shown on the 1876–1884 map as "vodné toky" with an area of 467 ha.
+- **Cause:** scripts/build_hist.py:33. If the stream axis is not traced by hand, historical water is taken from VM 1 by codes `(9, 10)`, and code 9 is water areas, including reservoirs.
+- **Fix:** take only code 10 (watercourses) or recognise water by its blue colour on the 3rd military mapping (III. VM). Classify reservoirs in the historical layer by symbols, like everything else.
+
+### 3.3 Built-up areas are not cut from the obvod when OSM has no landuse — **critical**
+
+- **Symptom:** Hrabušice — 0 ha excluded, the whole village is inside the obvod. Trstená — 30 ha excluded, the rest of the town is inside the obvod. In Sebechleby it worked (58 ha) because landuse is mapped in OSM there.
+- **Cause:** scripts/ku_obvod.py takes built-up areas only from `landuse=residential|commercial|industrial…` in OSM, and OSM mapping in Slovakia is uneven.
+- **Fix:** additionally use buildings (`building`, already downloaded in `osm.json`) with a 30–50 m buffer and closing, plus the ZBGIS built-up layer. Warn in the log if built-up area is below, say, 1 % of the k. ú. while there are hundreds of buildings.
+- **Consequences:** all VM 1, KES, hony and SZO balances are distorted.
+
+### 3.4 The default PPV suits only hills — **important**
+
+- **Symptom:** in all tests without a custom PPV, "karpatské dubovo-hrabové lesy (C)" dominate. This happened in Hrabušice (a basin at 550+ m, spruce forests), in Leles (lowland, should be floodplain forests) and in Sebechleby.
+- **Cause:** `PPV_DEFAULT` in scripts/site_cfg.py:122. The rules are based on absolute altitude and IG regions, and the thresholds were tuned on Dohňany.
+- **Fix:** a set of PPV presets by area type (`nizina`, `pahorkatina`, `kotlina`, `hory`). The preset is chosen automatically from the altitude and slope of the obvod; explicit yaml configuration takes precedence. Print a warning in the note of map B_UM-6 that a preset is used.
+
+### 3.5 Coniferous forests are penalised in KES even where they are native — **important**
+
+- **Symptom:** S = 3 instead of 4 for spruce forests: Hrabušice 486 ha, Trstená 196 ha.
+- **Cause:** scripts/step3_kes.py:51. Conifers detected from orthophotos are always treated as non-native.
+- **Fix:** do not penalise if the PPV for that place contains spruce or fir (by `dreviny`). Currently this can only be done manually through `kes.ihlicnany: false`.
+
+### 3.6 Numbering of identical biocentre names — **minor**
+
+- **Symptom (Leles):** "Borzva II", "Borzva III", "Borzva IIII", "Borzva IIIII", "Borzva IIIIII".
+- **Cause:** scripts/build_design.py:107 uses `"I" * n` instead of Roman numerals.
+- **Fix:** proper Roman numerals (IV, V, VI…) or Arabic ones ("Borzva 4").
+
+### 3.7 Toponyms from across the border end up in names — **minor**
+
+- **Symptom (Trstená):** MBc 2 is named "Niżni Koniec" (an OSM point in Poland).
+- **Cause:** scripts/build_design.py:98 takes `place` points up to 300 m from the obvod without checking the country.
+- **Fix:** take only points inside the k. ú. (or inside the SR border).
+
+### 3.8 Texts hard-coded for hills — **cosmetic**
+
+- scripts/build_design.py:142 — every MBc gets "lesík a NDV (dub, hrab, buk)".
+- scripts/step3_ev.py:85 — every MBk in the evidenčné listy is described as "podhorský potok".
+- scripts/step3_kes.py:92 — the forest label "listnaté a zmiešané s prevahou listnáčov".
+- **Fix:** build these texts from the PPV (`dreviny`) and from the slope and altitude of the element.
+
+### 3.9 Slow `build_design` on large k. ú. — **performance**
+
+- Trstená: 48 min (5,093 ha, 213 existing IP). Hrabušice and Leles are noticeably faster.
+- Likely cause: repeated `unaryUnion`/`difference` in the loop over interakčné prvky. Not profiled.
 
 ---
 
-## 5. Как продолжить тест
+## 4. Confirmed method limitations (already described in README)
+
+- **Windbreaks are not designed.** On Podunajská and Záhorská nížina this is a gap. These obce did not complete, so it could not be confirmed on data.
+- **Názvy prvkov RÚSES, forest type, invasive species** — field surveys and the RÚSES text are needed.
+
+---
+
+## 5. How to continue the test
 
 ```
 cd "E:\Zadanie_krajinne planiovanie\muses-vzfu"
@@ -168,14 +168,14 @@ cd "E:\Zadanie_krajinne planiovanie\muses-vzfu"
 
 `Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','work\_tests\run_queue.ps1','t01_topolnica','t02_cicov','t03_borsky_mikulas','t05_bucany','t07_stiavnicke_bane'`
 
-- Скачанные данные берутся из кэша `work/<site>/data/raw/`.
-- Очереди лучше запускать не больше двух одновременно, чтобы не перегружать Overpass.
-- Sebechleby достаточно перерисовать: `run.bat --site t06_sebechleby --steps mapy`.
+- Downloaded data is taken from the cache `work/<site>/data/raw/`.
+- Run no more than two queues at once so as not to overload Overpass.
+- Sebechleby only needs re-rendering: `run.bat --site t06_sebechleby --steps mapy`.
 
-## 6. Рекомендуемый порядок исправлений
+## 6. Recommended order of fixes
 
-1. Пункт 3.3 (застройка) — влияет на все балансы.
-2. Пункты 3.1 и 3.2 (историческая карта) — сейчас B_UM-7 неверна почти везде, кроме Dohňany.
-3. Пункты 3.4 и 3.5 (PPV-пресеты и хвойные в KES).
-4. Пункты 3.6–3.8 (тексты и названия).
-5. Повторный тест всех 13 территорий и Trstená, затем сравнение с этим отчётом.
+1. Item 3.3 (built-up areas) — affects all balances.
+2. Items 3.1 and 3.2 (historical map) — B_UM-7 is currently wrong almost everywhere except Dohňany.
+3. Items 3.4 and 3.5 (PPV presets and conifers in KES).
+4. Items 3.6–3.8 (texts and names).
+5. Rerun all 13 areas and Trstená, then compare with this report.

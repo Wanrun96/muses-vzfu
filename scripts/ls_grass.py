@@ -12,8 +12,11 @@ gs.run_command("r.in.gdal", input=os.path.join(R, "dmr_10m.tif"), output="dmr", 
 gs.run_command("g.region", raster="dmr")
 gs.run_command("r.watershed", elevation="dmr", threshold=50, max_slope_length=2000, flags="s", length_slope="ls", slope_steepness="sf", overwrite=True)
 ls_path = os.path.join(R, "dlzka_svahu.tif")
-gs.run_command("r.out.gdal", input="ls", output=ls_path, format="GTiff", overwrite=True)
-gs.run_command("r.out.gdal", input="sf", output=os.path.join(R, "S_factor.tif"), format="GTiff", overwrite=True)
+# LS and S are Float64 rasters. GTiff stores colour tables only for Byte/UInt16
+# bands, so GRASS's default colour table would fail with "ERROR 6: SetColorTable()".
+# Flag "c" skips the colour table; pixel values, grid, CRS and NoData stay the same.
+gs.run_command("r.out.gdal", input="ls", output=ls_path, format="GTiff", flags="c", overwrite=True)
+gs.run_command("r.out.gdal", input="sf", output=os.path.join(R, "S_factor.tif"), format="GTiff", flags="c", overwrite=True)
 ls_ds = gdal.Open(ls_path)
 if ls_ds is None:
     raise RuntimeError("GRASS did not produce " + ls_path)

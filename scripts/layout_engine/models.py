@@ -73,6 +73,15 @@ class LayoutConfig:
     """Validated options of the site's ``layout`` YAML section."""
 
     page_format: str = "A3"
+    # Formats tried in this order (smallest first); ``page_format`` is the first.
+    page_formats: Tuple[str, ...] = ("A3",)
+    # Split into atlas sheets when the target scale fits on no allowed format.
+    atlas: bool = False
+    # Share of a sheet's ground extent repeated on its neighbour in the atlas.
+    atlas_overlap: float = 0.05
+    # Scale every sheet of the series should keep; None = derived per sheet
+    # from the reference template geometry (see ``candidates.target_scale``).
+    series_scale: Optional[int] = None
     orientation: Orientation = Orientation.AUTO
     allowed_templates: Tuple[Template, ...] = (
         Template.CLASSIC,
@@ -158,10 +167,45 @@ class LayoutCandidate:
     # Height reserved for the notes under the legend, measured at this
     # candidate's legend width; None when legend sizes already include notes.
     notes_height_mm: Optional[float] = None
+    page_format: str = "A3"
+    # Legend label size of this candidate; None = the configured size.
+    legend_font_size: Optional[float] = None
+    # Readability concessions (bit set of ``Concession``); 0 = none.
+    concession: int = 0
+    # Notes drawn in a free corner of the map frame instead of the panel.
+    notes_on_map: bool = False
+    # Scale and orientation the series should keep (None = not determined);
+    # see ``candidates.series_reference`` and the ranking.
+    target_scale: Optional[int] = None
+    series_orientation: Optional[Orientation] = None
 
     @property
     def page_rect(self) -> Rect:
         return Rect(0.0, 0.0, self.page_width_mm, self.page_height_mm)
+
+    @property
+    def meets_target(self) -> bool:
+        """True if the map is at least as detailed as the series target scale."""
+        return self.target_scale is None or self.scale <= self.target_scale
+
+
+class Concession(int, Enum):
+    """Readability concessions, cheapest first; a candidate may combine them.
+
+    The values are bits, and their sum orders candidates: a smaller font is
+    tried before a wider panel, both before notes leave the panel.
+    """
+
+    SMALLER_FONT = 1
+    WIDE_PANEL = 2
+    NOTES_ON_MAP = 4
+
+
+def concession_names(concession: int) -> Tuple[str, ...]:
+    """Names of the concessions set in ``concession`` (report output)."""
+    return tuple(
+        item.name.lower() for item in Concession if concession & item.value
+    )
 
 
 @dataclass(frozen=True)
@@ -221,6 +265,11 @@ class ContentMeasurement:
     # templates). When set, ``legend_sizes`` exclude the notes, which are
     # measured per candidate at the candidate's legend width.
     panel: Any = None
+    # Legend sizes per label font size (pt); ``legend_sizes`` is the entry
+    # of ``legend_font_size``. Empty when only one size was measured.
+    legend_sizes_by_font: Mapping[float, Mapping[int, Tuple[float, float]]] = field(
+        default_factory=dict
+    )
 
 
 class CheckStatus(str, Enum):

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 from .models import LayoutCandidate, LayoutConfig
 
@@ -16,12 +16,21 @@ def visual_balance(bbox_aspect: float, map_aspect: float) -> float:
     return 1.0 / (1.0 + abs(math.log(bbox_aspect / map_aspect)))
 
 
-def legend_readability(config: LayoutConfig, legend_columns: int) -> float:
-    """Readability proxy: minimum font size, slightly penalising more columns."""
-    return max(
-        0.0,
-        min(1.0, config.min_legend_font_size / 8.0) - 0.04 * (legend_columns - 1),
-    )
+def legend_readability(
+    config: LayoutConfig, legend_columns: int, font_size: Optional[float] = None
+) -> float:
+    """Readability proxy: legend font size, slightly penalising more columns.
+
+    ``font_size`` is the candidate's label size; without it the configured
+    minimum is used (the historical proxy).
+    """
+    size = config.min_legend_font_size if font_size is None else font_size
+    return max(0.0, min(1.0, size / 8.0) - 0.04 * (legend_columns - 1))
+
+
+def series_consistency(item: LayoutCandidate) -> float:
+    """1.0 when the candidate keeps the series target scale, else 0.0."""
+    return 1.0 if item.meets_target else 0.0
 
 
 def score_candidates(
@@ -41,10 +50,10 @@ def score_candidates(
             config.territory_weight * item.territory_size_mm2 / max_territory
             + config.space_weight * (1.0 - item.unused_page_area_ratio) / max_space_use
             + config.readability_weight
-            * legend_readability(config, item.legend_columns)
+            * legend_readability(config, item.legend_columns, item.legend_font_size)
             + config.map_area_weight
             * min(1.0, item.map_area_ratio / config.target_area_ratio)
-            + config.series_weight
+            + config.series_weight * series_consistency(item)
             + config.balance_weight * visual_balance(bbox_aspect, map_aspect)
         )
         scored.append(replace(item, score=score))

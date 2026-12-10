@@ -1,6 +1,7 @@
 # layout_engine – architecture
 
-Adaptive A3 sheet layout for the MÚSES and VZFU maps. `scripts/layout.py` is
+Adaptive sheet layout (A3; A2–A0 and atlas sheets on request) for the MÚSES
+and VZFU maps. `scripts/layout.py` is
 only a compatibility facade; map scripts keep using `from layout import *`.
 
 ## Pipeline
@@ -35,7 +36,9 @@ resources.manage(owned layers)            rendering/resources.py
   best coverage class (free ≤ 2 %, light ≤ 15 %, heavy); within a class the
   conventional position wins, so on maps covered everywhere they stay put.
 * The scale bar has four 1/2/2.5/5·10ⁿ m segments, at most 80 mm and 30 % of
-  the frame; its background is sized to the bar QGIS draws.
+  the frame; its tick labels, measured in the bar's font, must not touch
+  (otherwise 3 or 2 segments, then longer segments). Its background is sized
+  to the bar QGIS draws.
 * A candidate failing final validation is reported and the next one is
   rendered on a fresh layout; with no usable candidate the error lists why
   each template/column combination was rejected.
@@ -44,14 +47,60 @@ Project layers owned by the sheet (its layers and inset layers) are removed
 when the block ends, also after any failure; layers registered by other code
 are never touched.
 
+## Series scale and readability concessions (ARC-013)
+
+Every sheet has a **target scale**: `layout.scale.series` if set, otherwise
+the most detailed standard scale at which the sheet's bounds fit the map
+frame of a reference geometry (classic with a 130 mm panel, vertical with
+104 mm, horizontal with its 78 mm band) on the first allowed format. It does
+not depend on the legend, so all sheets with the same extent share it; the
+orientation of the reference template reaching it is the series orientation.
+
+Candidates are generated for every format × concession × template × column
+count and ranked (larger first) by: reaches the target scale → smaller
+format → series orientation → cheaper
+concession → weighted score. Concessions are bits, cheapest first:
+
+| Bit | Concession | Effect |
+|---|---|---|
+| 1 | `smaller_font` | legend labels at `legend.minimum_font_size` (7 pt) |
+| 2 | `wide_panel` | side panel up to 200 mm for a 2–3 column legend |
+| 4 | `notes_on_map` | notes in a white box in a free corner of the map frame; refused if it would cover content |
+
+A legend on a separate `<name>_legenda` sheet is prepared in
+`templates/legend_sheet.py` but not wired in: it changes the set of output
+files and awaits a separate decision.
+
+A sheet whose legend fits at 8 pt in the standard panel is unaffected. When
+no candidate reaches the target, the most detailed scale wins and the report
+warns `scale 1:… is coarser than the series target 1:…`.
+
+```yaml
+layout:
+  page:
+    format: [A3, A2]     # formats allowed, tried smallest first (default A3)
+    atlas: true          # split into sheets when the target fits no format
+    atlas_overlap: 0.05  # share of a sheet repeated on its neighbour
+  scale:
+    series: 10000        # target scale of the series (default: derived)
+```
+
+With `atlas: true` and the target out of reach on every format, the sheet is
+rendered as an overview (whole territory, coarser scale, numbered sheet grid)
+plus `<name>_list_NN` sheets at the target scale; sheets that do not touch
+the study area are dropped (`geometry/atlas.py`).
+
+`layout.json` adds `page_format` (actual), `target_scale`, `concessions`,
+and `atlas_sheets` when used.
+
 ## Modules
 
 | Module | Responsibility | PyQGIS |
 |---|---|---|
 | `models.py`, `context.py` | dataclasses: config, candidate, sheet identity, site metadata, context, check/validation/export results | no |
 | `config.py` | parse and validate the site YAML `layout` section | no |
-| `geometry/` | extent, scale, orientation, occupancy, decoration placement | no |
-| `templates/` | page regions and header/info text blocks per template (`side_panel.py`: classic, vertical, legacy; `horizontal.py`) | no |
+| `geometry/` | extent, scale, orientation, occupancy, decoration placement, page formats, atlas grid | no |
+| `templates/` | page regions and header/info text blocks per template (`side_panel.py`: classic, vertical, legacy; `horizontal.py`; `legend_sheet.py`, not wired in yet) | no |
 | `candidates.py`, `scoring.py` | candidate generation, scoring, deterministic selection | no |
 | `text.py`, `text_fit.py` | header/metadata texts; measured wrapping and block stacking | no |
 | `validation/` | geometry, readability, completeness, overlap checks → `CheckResult` | no |

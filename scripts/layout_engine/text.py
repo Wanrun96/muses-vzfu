@@ -79,12 +79,12 @@ def header_text(site: SiteMetadata, identity: SheetConfig) -> HeaderText:
     )
 
 
-def metadata_text(site: SiteMetadata, scale: int) -> str:
-    """Multi-line information block (cadastre, CRS, scale, date, author)."""
+def metadata_text(site: SiteMetadata, scale: int, page_format: str = "A3") -> str:
+    """Multi-line information block (cadastre, CRS, scale, format, date, author)."""
     return (
         "Katastrálne územie: %s (%s)\nObec: %s%s\nOkres: %s\nKraj: %s\n"
         "Súradnicový systém: S-JTSK (EPSG:5514), Křovák\n"
-        "Výškový systém: Bpv\nMierka: 1 : %s\nFormát: A3\n"
+        "Výškový systém: Bpv\nMierka: 1 : %s\nFormát: %s\n"
         "Dátum: %s\nVypracoval: %s"
         % (
             site.cadastral_name,
@@ -94,6 +94,7 @@ def metadata_text(site: SiteMetadata, scale: int) -> str:
             site.district,
             site.region,
             format_scale(scale),
+            page_format,
             site.date,
             site.author,
         )

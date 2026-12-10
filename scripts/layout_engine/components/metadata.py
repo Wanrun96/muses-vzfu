@@ -20,7 +20,7 @@ class MetadataComponent:
         blocks = metadata_blocks(
             candidate.template,
             candidate.info_rect,
-            metadata_text(context.site, candidate.scale),
+            metadata_text(context.site, candidate.scale, candidate.page_format),
             context.content.source,
             session.factory.metrics,
         )

@@ -53,7 +53,7 @@ save(hv, "hist_vyuzitie")
 A = {}
 for f in hv.getFeatures(): A[f["kat"]] = A.get(f["kat"], 0) + f["vymera_ha"]
 print({k: round(v, 1) for k, v in A.items()}, "sum", round(sum(A.values()), 2))
-# я тебя вижу, что ты тут делаешь
+# Current land use (VM 1) grouped into the historical categories for the area comparison.
 cur = {}
 for f in gpkg_layer("vm1").getFeatures():
     k = f["kod"]

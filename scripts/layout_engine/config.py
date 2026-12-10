@@ -9,9 +9,10 @@ given input stays stable.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from .exceptions import LayoutConfigurationError
+from .geometry.page import DEFAULT_FORMAT, FORMAT_ORDER
 from .models import LayoutConfig, Orientation, Template
 
 SECTIONS = ("page", "templates", "map", "scale", "legend", "scoring", "export")
@@ -69,10 +70,34 @@ def _page(page: Section) -> Dict[str, Any]:
         raise LayoutConfigurationError(
             "layout.page.orientation must be auto, landscape, or portrait"
         )
-    page_format = page.get("format", "A3")
-    if page_format != "A3":
-        raise LayoutConfigurationError("layout.page.format must be A3")
-    return {"orientation": orientation, "page_format": page_format}
+    formats = _page_formats(page.get("format", DEFAULT_FORMAT))
+    atlas = page.get("atlas", False)
+    if not isinstance(atlas, bool):
+        raise LayoutConfigurationError("layout.page.atlas must be a boolean")
+    overlap = _number(page, "atlas_overlap", 0.05)
+    if not 0 <= overlap < 0.5:
+        raise LayoutConfigurationError("layout.page.atlas_overlap must be in [0, 0.5)")
+    return {
+        "orientation": orientation,
+        "page_format": formats[0],
+        "page_formats": formats,
+        "atlas": atlas,
+        "atlas_overlap": overlap,
+    }
+
+
+def _page_formats(value: Any) -> Tuple[str, ...]:
+    """One format or a list of them, ordered smallest first (A3 before A2)."""
+    items = [value] if isinstance(value, str) else value
+    if not isinstance(items, (list, tuple)) or not items:
+        raise LayoutConfigurationError(
+            "layout.page.format must be a format or a non-empty list of formats"
+        )
+    if any(item not in FORMAT_ORDER for item in items):
+        raise LayoutConfigurationError(
+            "layout.page.format must be one of %s" % ", ".join(FORMAT_ORDER)
+        )
+    return tuple(item for item in FORMAT_ORDER if item in items)
 
 
 def _templates(templates: Section) -> Dict[str, Any]:
@@ -191,6 +216,17 @@ def _preferred_is_minimum(scale: Section) -> bool:
     return preferred_minimum
 
 
+def _series_scale(scale: Section) -> Optional[int]:
+    series = scale.get("series")
+    if series is None:
+        return None
+    if isinstance(series, bool) or not isinstance(series, int) or series <= 0:
+        raise LayoutConfigurationError(
+            "layout.scale.series must be a positive integer denominator"
+        )
+    return series
+
+
 def parse_layout_config(value: Any = None) -> LayoutConfig:
     """Validate a site's ``layout`` mapping and return typed engine options."""
     sections = _sections(value)
@@ -203,4 +239,5 @@ def parse_layout_config(value: Any = None) -> LayoutConfig:
     options.update(_dpi(sections["export"]))
     options.update(_weights(sections["scoring"]))
     options["preferred_scale_is_minimum"] = _preferred_is_minimum(sections["scale"])
+    options["series_scale"] = _series_scale(sections["scale"])
     return LayoutConfig(**options)

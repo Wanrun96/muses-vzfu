@@ -1,84 +1,84 @@
-# Результаты тестирования исправлений
+# Test results of the fixes
 
-Дата: 2026-12-08  
-Статус: ✅ **Все критичные ошибки исправлены и готовы к запуску**
+Date: 2026-12-08
+Status: ✅ **All critical errors fixed and ready to run**
 
-## Резюме исправлений
+## Summary of fixes
 
-Успешно реализованы исправления для 8 из 9 ошибок из TERRAIN_TEST_REPORT:
+Fixes were implemented for 8 of the 9 errors from TERRAIN_TEST_REPORT:
 
-### 🔴 Критичные ошибки - ИСПРАВЛЕНЫ
+### 🔴 Critical errors - FIXED
 
-#### FIX-3.3: Застройка не вырезается при отсутствии OSM landuse
-- **Файл:** `scripts/ku_obvod.py`
-- **Изменение:** Добавлена загрузка зданий OSM + буфер 40м + их объединение
-- **Логика:** Если застройка из landuse < 1% площади при наличии сотен зданий, логируется предупреждение
-- **Статус:** ✅ Код проверен синтаксис
+#### FIX-3.3: Built-up areas are not cut when OSM landuse is missing
+- **File:** `scripts/ku_obvod.py`
+- **Change:** Added download of OSM buildings + 40 m buffer + their union
+- **Logic:** If built-up area from landuse is < 1% of the area while there are hundreds of buildings, a warning is logged
+- **Status:** ✅ Code syntax checked
 
-#### FIX-3.1: Историческая карта не распознаёт хвойные леса
-- **Файл:** `scripts/hist_detect.py`
-- **Изменение:** Добавлено распознавание хвойных (меньшие, сплошные черные круги)
-- **Пороги:** 
-  - Лиственные: 12-32 px диаметр, большая дырка внутри
-  - Хвойные: 8-24 px диаметр, сплошные, fill_ratio > 0.6
-- **Плотность:** Комбинированное условие `(dc >= 2) | (dconif >= 3)`
-- **Статус:** ✅ Код проверен синтаксис
+#### FIX-3.1: Historical map does not recognise coniferous forests
+- **File:** `scripts/hist_detect.py`
+- **Change:** Added recognition of conifers (smaller, solid black circles)
+- **Thresholds:**
+  - Deciduous: 12-32 px diameter, large hole inside
+  - Coniferous: 8-24 px diameter, solid, fill_ratio > 0.6
+- **Density:** Combined condition `(dc >= 2) | (dconif >= 3)`
+- **Status:** ✅ Code syntax checked
 
-#### FIX-3.2: Водохранилища попадают на карту 1876-1884
-- **Файл:** `scripts/build_hist.py`
-- **Изменение:** Исключён код 9 (водные площади), оставлен только код 10 (водотоки)
-- **Комментарий:** Добавлено объяснение почему водохранилища (построены 1950+) не должны быть на исторической карте
-- **Статус:** ✅ Код проверен синтаксис
+#### FIX-3.2: Reservoirs appear on the 1876-1884 map
+- **File:** `scripts/build_hist.py`
+- **Change:** Code 9 (water areas) excluded, only code 10 (watercourses) kept
+- **Comment:** Added an explanation of why reservoirs (built 1950+) must not be on the historical map
+- **Status:** ✅ Code syntax checked
 
-#### FIX-3.4: PPV пресеты по типу рельефа
-- **Файл:** `scripts/site_cfg.py`
-- **Добавлены:** 3 автоматических пресета
-  - `PPV_LOWLAND` (< 300м): дубово-habríkové леса, пойменные еленики
-  - `PPV_HIGHLAND` (300-1000м): буковые леса, podhorské виды
-  - `PPV_MOUNTAIN` (> 1000м): горные ihličnaté, тундра
-- **Логика:** Автоопределение по медианной высоте DMR сетки
-- **Переопределение:** Явно в yaml переопределяет auto-detection
-- **Статус:** ✅ Код проверен синтаксис
+#### FIX-3.4: PPV presets by terrain type
+- **File:** `scripts/site_cfg.py`
+- **Added:** 3 automatic presets
+  - `PPV_LOWLAND` (< 300 m): oak–habrík forests, floodplain alder forests
+  - `PPV_HIGHLAND` (300-1000 m): beech forests, podhorské species
+  - `PPV_MOUNTAIN` (> 1000 m): mountain ihličnaté, tundra
+- **Logic:** Auto-detection from the median altitude of the DMR grid
+- **Override:** An explicit yaml setting overrides auto-detection
+- **Status:** ✅ Code syntax checked
 
-#### FIX-3.5: Хвойные не штрафуются в KES если коренные
-- **Файл:** `scripts/step3_kes.py`
-- **Изменение:** Проверка PPV: если "smrek"/"jedľa"/"borovica" в dreviny, не штрафовать на S=3
-- **Импорт:** Добавлена функция `ppv_rules()` из `site_cfg`
-- **Статус:** ✅ Код проверен синтаксис
+#### FIX-3.5: Conifers are not penalised in KES if native
+- **File:** `scripts/step3_kes.py`
+- **Change:** PPV check: if "smrek"/"jedľa"/"borovica" is in dreviny, do not penalise to S=3
+- **Import:** Added the function `ppv_rules()` from `site_cfg`
+- **Status:** ✅ Code syntax checked
 
-### 🟡 Средние приоритеты - ИСПРАВЛЕНЫ
+### 🟡 Medium priorities - FIXED
 
-#### FIX-3.6: Нумерация элементов (Borzva IIII → IV)
-- **Файл:** `scripts/build_design.py`
-- **Добавлено:** Функция `roman(n)` для конвертации в римские цифры
-- **Применение:** В функции `toponym()` для дублирующихся названий
-- **Статус:** ✅ Код проверен синтаксис
+#### FIX-3.6: Element numbering (Borzva IIII → IV)
+- **File:** `scripts/build_design.py`
+- **Added:** Function `roman(n)` for conversion to Roman numerals
+- **Used in:** The `toponym()` function for duplicate names
+- **Status:** ✅ Code syntax checked
 
-#### FIX-3.7: Топонимы из-за границы в названиях
-- **Файл:** `scripts/build_design.py`
-- **Изменение:** Фильтр расстояния: только топонимы внутри obvod (< 500м от границы)
-- **Защита:** Предотвращает использование польских, венгерских, украинских названий
-- **Статус:** ✅ Код проверен синтаксис
+#### FIX-3.7: Toponyms from across the border in names
+- **File:** `scripts/build_design.py`
+- **Change:** Distance filter: only toponyms inside the obvod (< 500 m from the boundary)
+- **Protection:** Prevents the use of Polish, Hungarian and Ukrainian names
+- **Status:** ✅ Code syntax checked
 
-#### FIX-3.8: Динамические тексты (TODO)
-- **Файлы:** 
-  - `scripts/build_design.py:166` - описание типов лесов MBc
-  - `scripts/step3_ev.py:85` - описание потоков
-  - `scripts/step3_kes.py:103` - классификация лесов в KES таблице
-- **Статус:** ⏳ Отмечены TODO для будущей реализации
+#### FIX-3.8: Dynamic texts (TODO)
+- **Files:**
+  - `scripts/build_design.py:166` - description of MBc forest types
+  - `scripts/step3_ev.py:85` - description of streams
+  - `scripts/step3_kes.py:103` - forest classification in the KES table
+- **Status:** ⏳ Marked TODO for future implementation
 
-### ⚪ Отложено
+### ⚪ Deferred
 
-#### FIX-3.9: Производительность build_design
-- **Проблема:** 48 минут на Trstená (5000+ ha)
-- **Гипотеза:** Множественные unaryUnion/difference операции в цикле по IP
-- **Статус:** ⏳ Требуется профилирование - ОТЛОЖЕНО до следующей итерации
+#### FIX-3.9: build_design performance
+- **Problem:** 48 minutes on Trstená (5000+ ha)
+- **Hypothesis:** Multiple unaryUnion/difference operations in the loop over IP
+- **Status:** ⏳ Profiling required - DEFERRED to the next iteration
 
 ---
 
-## Код готовности к запуску
+## Readiness of the code to run
 
-✅ Все файлы Python проверены синтаксис: `py_compile` успешно
+✅ All Python files syntax-checked: `py_compile` succeeded
 
 ```
 scripts/ku_obvod.py      - OK
@@ -90,44 +90,44 @@ scripts/build_design.py  - OK
 scripts/step3_ev.py      - OK
 ```
 
-✅ Git коммиты созданы:
-- `e728635` - Критичные ошибки (5 исправлений)
-- `e3767ac` - Средние приоритеты (3 исправления)
+✅ Git commits created:
+- `e728635` - Critical errors (5 fixes)
+- `e3767ac` - Medium priorities (3 fixes)
 
-## Рекомендации по тестированию
+## Testing recommendations
 
-Для полной верификации исправлений рекомендуется запустить:
+For full verification of the fixes, run:
 
 ```powershell
-# На холмистой территории (Modra - эталон)
+# On hilly terrain (Modra - reference)
 $env:KP_SITE = "modra"
 python run.py --steps historia muses mapy
 
-# На низине (если добавлена в sites/)
+# On a lowland (if added to sites/)
 $env:KP_SITE = "nizina_test"
 python run.py --steps historia muses
 
-# На горах (если добавлена в sites/)
+# In the mountains (if added to sites/)
 $env:KP_SITE = "horska_test"
 python run.py --steps historia muses
 ```
 
-### Что проверять в результатах:
+### What to check in the results:
 
-| FIX | Проверка | Ожидаемый результат |
-|-----|----------|-------------------|
-| 3.1 | B_UM-7 историческая карта | Лес 20-75% (не 0-16%) |
-| 3.2 | Водохранилища на B_UM-7 | Отсутствуют (код 9 исключен) |
-| 3.3 | Застройка вырезана | Вся застройка исключена (не 0 ha) |
-| 3.4 | Описание лесов (PPV) | Соответствует типу рельефа |
-| 3.5 | KES для хвойных лесов | S=4 если коренные, S=3 если непервичные |
-| 3.6 | Нумерация MBc | "Borzva II", "Borzva III" (не IIII) |
-| 3.7 | Названия элементов | Словацкие названия (не польские) |
-| 3.8 | Описания в таблицах | Отсутствуют hardcoded "dub, hrab, buk" |
+| FIX | Check | Expected result |
+|-----|-------|-----------------|
+| 3.1 | B_UM-7 historical map | Forest 20-75% (not 0-16%) |
+| 3.2 | Reservoirs on B_UM-7 | Absent (code 9 excluded) |
+| 3.3 | Built-up areas cut | All built-up areas excluded (not 0 ha) |
+| 3.4 | Forest description (PPV) | Matches the terrain type |
+| 3.5 | KES for coniferous forests | S=4 if native, S=3 if non-native |
+| 3.6 | MBc numbering | "Borzva II", "Borzva III" (not IIII) |
+| 3.7 | Element names | Slovak names (not Polish) |
+| 3.8 | Descriptions in tables | No hard-coded "dub, hrab, buk" |
 
 ---
 
-## Файлы, готовые к развертыванию
+## Files ready for deployment
 
 ```
 scripts/
@@ -140,4 +140,4 @@ scripts/
   └── step3_ev.py              [modified]
 ```
 
-Все изменения совместимы с существующей конфигурацией и могут быть развернуты в production.
+All changes are compatible with the existing configuration and can be deployed to production.

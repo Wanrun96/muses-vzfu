@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
-"""Side-panel templates: classic (A3 landscape), vertical (A3 portrait), legacy.
+"""Side-panel templates: classic (landscape), vertical (portrait), legacy (A3).
 
 The three templates share one panel subdivision (header, legend, information
 block stacked vertically) and one text arrangement, so they live together.
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
+from ..geometry.page import DEFAULT_FORMAT, PAGE_FORMATS, landscape_size
 from ..models import LayoutConfig, Rect
 from ..text_fit import EstimatedTextMetrics, TextMetrics
 from .blocks import (
@@ -28,7 +29,7 @@ from .blocks import (
     stack_blocks,
 )
 
-PAGE_A3 = (420.0, 297.0)
+PAGE_A3 = PAGE_FORMATS["A3"]
 LEGACY_MAP = Rect(10.0, 10.0, 285.0, 277.0)
 LEGACY_PANEL = Rect(300.0, 10.0, 110.0, 277.0)
 HEADER_HEIGHT = 52
@@ -36,6 +37,21 @@ INFO_HEIGHT = 65
 BOX_PADDING_MM = 3.0
 HEADER_TEXT_INSET_MM = 2.0
 INFO_TEXT_INSET_MM = 3.0
+# Panel subdivision (mm): boxes are inset from the panel edge, and gaps
+# separate header | legend | information block, stacked top to bottom.
+PANEL_INSET_MM = 2.0
+HEADER_LEGEND_GAP_MM = 3.0
+LEGEND_INFO_GAP_MM = 2.0
+# Vertical space of the panel not available to the three boxes: 9 mm.
+PANEL_VERTICAL_SPACING_MM = (
+    2 * PANEL_INSET_MM + HEADER_LEGEND_GAP_MM + LEGEND_INFO_GAP_MM
+)
+# Panel width (min, max) in mm; within it the panel follows the legend width.
+CLASSIC_PANEL_WIDTH_MM = (86.0, 130.0)
+VERTICAL_PANEL_WIDTH_MM = (82.0, 104.0)
+# Upper limit of a widened panel (concession WIDE_PANEL): room for a legend
+# of two or three columns while the map frame keeps its height.
+WIDE_PANEL_MAX_MM = 200.0
 
 
 def header_specs(content: HeaderText) -> List[TextSpec]:
@@ -150,15 +166,18 @@ def _stack_panel(
     panel: Rect,
     boxes: Optional[PanelInput] = None,
 ) -> TemplateGeometry:
-    header_h, info_h = _box_heights(boxes, panel.width - 4)
-    header = Rect(panel.x + 2, panel.y + 2, panel.width - 4, header_h)
+    """Header on top, information block at the bottom, legend in between."""
+    box_x = panel.x + PANEL_INSET_MM
+    box_width = panel.width - 2 * PANEL_INSET_MM
+    header_h, info_h = _box_heights(boxes, box_width)
+    header = Rect(box_x, panel.y + PANEL_INSET_MM, box_width, header_h)
     legend = Rect(
-        panel.x + 2,
-        header.bottom + 3,
-        panel.width - 4,
-        panel.height - header_h - info_h - 9,
+        box_x,
+        header.bottom + HEADER_LEGEND_GAP_MM,
+        box_width,
+        panel.height - header_h - info_h - PANEL_VERTICAL_SPACING_MM,
     )
-    info = Rect(panel.x + 2, panel.bottom - info_h - 2, panel.width - 4, info_h)
+    info = Rect(box_x, panel.bottom - info_h - PANEL_INSET_MM, box_width, info_h)
     return TemplateGeometry(
         page_width, page_height, map_rect, panel, header, legend, info
     )
@@ -184,14 +203,35 @@ def _right_panel(
     return _stack_panel(page_width, page_height, map_rect, panel, boxes)
 
 
+def _panel_width(legend_width: float, limits: Tuple[float, float]) -> float:
+    """Panel just wide enough for the legend plus box insets, within limits."""
+    narrowest, widest = limits
+    return min(widest, max(narrowest, legend_width + 2 * PANEL_INSET_MM))
+
+
+# The template builders share one signature (see ``template_geometry``);
+# side-panel templates do not use ``legend_height``: the legend gets all
+# panel height left between the header and the information block.
+
+
+def _limits(limits: Tuple[float, float], wide_panel: bool) -> Tuple[float, float]:
+    return (limits[0], WIDE_PANEL_MAX_MM) if wide_panel else limits
+
+
 def classic_geometry(
     config: LayoutConfig,
     legend_width: float,
     legend_height: Optional[float] = None,
     panel: Optional[PanelInput] = None,
+    page_format: str = DEFAULT_FORMAT,
+    wide_panel: bool = False,
 ) -> TemplateGeometry:
-    panel_width = min(130.0, max(86.0, legend_width + 4.0))
-    return _right_panel(PAGE_A3[0], PAGE_A3[1], panel_width, config, panel)
+    """Landscape page, map on the left, panel on the right."""
+    panel_width = _panel_width(
+        legend_width, _limits(CLASSIC_PANEL_WIDTH_MM, wide_panel)
+    )
+    width, height = landscape_size(page_format)
+    return _right_panel(width, height, panel_width, config, panel)
 
 
 def vertical_geometry(
@@ -199,9 +239,15 @@ def vertical_geometry(
     legend_width: float,
     legend_height: Optional[float] = None,
     panel: Optional[PanelInput] = None,
+    page_format: str = DEFAULT_FORMAT,
+    wide_panel: bool = False,
 ) -> TemplateGeometry:
-    panel_width = min(104.0, max(82.0, legend_width + 4.0))
-    return _right_panel(PAGE_A3[1], PAGE_A3[0], panel_width, config, panel)
+    """Portrait page, map on the left, narrower panel on the right."""
+    panel_width = _panel_width(
+        legend_width, _limits(VERTICAL_PANEL_WIDTH_MM, wide_panel)
+    )
+    width, height = landscape_size(page_format)
+    return _right_panel(height, width, panel_width, config, panel)
 
 
 def legacy_geometry(
@@ -209,5 +255,8 @@ def legacy_geometry(
     legend_width: float,
     legend_height: Optional[float] = None,
     panel: Optional[PanelInput] = None,
+    page_format: str = DEFAULT_FORMAT,
+    wide_panel: bool = False,
 ) -> TemplateGeometry:
+    """Fixed pre-adaptive A3 geometry (fallback only; always A3)."""
     return _stack_panel(PAGE_A3[0], PAGE_A3[1], LEGACY_MAP, LEGACY_PANEL, panel)

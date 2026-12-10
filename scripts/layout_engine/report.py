@@ -9,12 +9,14 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from .context import LayoutContext
+from .geometry.scale import format_scale
 from .models import (
     CheckStatus,
     ExportResult,
     LayoutCandidate,
     Template,
     ValidationResult,
+    concession_names,
 )
 
 LEGACY_WARNING = "legacy fallback selected"
@@ -33,7 +35,7 @@ def build_layout_report(
     return {
         "map_code": map_code,
         "layout_template": candidate.template.value,
-        "page_format": "A3",
+        "page_format": candidate.page_format,
         "orientation": candidate.orientation.value,
         "scale": candidate.scale,
         "map_area_ratio": round(candidate.map_area_ratio, 6),
@@ -75,9 +77,22 @@ def _failed(validation: ValidationResult, name: str) -> Optional[bool]:
     return check.failed
 
 
+def scale_warning(candidate: LayoutCandidate) -> Optional[str]:
+    """Notice when the sheet could not keep the series target scale."""
+    if candidate.meets_target:
+        return None
+    return "scale 1:%s is coarser than the series target 1:%s" % (
+        format_scale(candidate.scale),
+        format_scale(candidate.target_scale),
+    )
+
+
 def report_warnings(candidate: LayoutCandidate, validation: ValidationResult) -> list:
-    """Legacy fallback notice plus every explicitly skipped check."""
+    """Legacy fallback and scale notices plus every explicitly skipped check."""
     warnings = [LEGACY_WARNING] if candidate.template == Template.LEGACY else []
+    notice = scale_warning(candidate)
+    if notice:
+        warnings.append(notice)
     for check in validation.checks:
         if check.status == CheckStatus.NOT_CHECKED:
             warnings.extend(check.details or ("%s not checked" % check.name,))
@@ -106,7 +121,13 @@ def build_sheet_report(
         warnings=report_warnings(candidate, validation),
         invalid_overlaps=validation.invalid_overlaps,
     )
-    report["legend_font_size"] = context.config.effective_legend_font_size
+    report["legend_font_size"] = (
+        candidate.legend_font_size
+        if candidate.legend_font_size is not None
+        else context.config.effective_legend_font_size
+    )
+    report["target_scale"] = candidate.target_scale
+    report["concessions"] = list(concession_names(candidate.concession))
     report["territory_size_mm2"] = round(candidate.territory_size_mm2, 2)
     # Printed territory relative to the map frame: what the reader actually
     # sees of the study area, not only how large the frame is.
@@ -121,6 +142,8 @@ def build_sheet_report(
     report["failed_render_attempts"] = list(
         diagnostics.get("failed_render_attempts", [])
     )
+    if diagnostics.get("atlas_sheets"):
+        report["atlas_sheets"] = list(diagnostics["atlas_sheets"])
     report["territory_clipped"] = _failed(validation, "territory_extent")
     report["legend_overflow"] = _failed(validation, "legend_fit")
     report["missing_required_elements"] = list(validation.missing_required_elements)

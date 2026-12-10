@@ -144,8 +144,14 @@ class CandidatePlanTests(unittest.TestCase):
         plan = plan_candidates(
             SAMORIN, 2.0e7, 10000, LayoutConfig(), {1: (60, 40)}, panel
         )
-        for candidate in plan.candidates:
+        in_panel = [item for item in plan.candidates if not item.notes_on_map]
+        self.assertTrue(in_panel)
+        for candidate in in_panel:
             self.assertGreater(candidate.notes_height_mm, 10)
+        # Notes moved to the map (a concession) reserve no legend height.
+        for candidate in plan.candidates:
+            if candidate.notes_on_map:
+                self.assertEqual(candidate.notes_height_mm, 0.0)
 
     def test_fallback_reports_its_real_orientation(self):
         config = LayoutConfig(

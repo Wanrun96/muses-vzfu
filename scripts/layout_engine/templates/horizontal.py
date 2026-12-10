@@ -22,7 +22,8 @@ from .blocks import (
     TextSpec,
     stack_blocks,
 )
-from .side_panel import BOX_PADDING_MM, PAGE_A3, bottom_anchored_source
+from ..geometry.page import DEFAULT_FORMAT, landscape_size
+from .side_panel import BOX_PADDING_MM, bottom_anchored_source
 
 PANEL_HEIGHT = 78.0
 HEADER_WIDTH = 96.0
@@ -88,9 +89,12 @@ def horizontal_geometry(
     legend_width: float,
     legend_height: Optional[float] = None,
     panel: Optional[PanelInput] = None,
+    page_format: str = DEFAULT_FORMAT,
+    wide_panel: bool = False,
 ) -> TemplateGeometry:
+    """Landscape page; the band is full width, so ``wide_panel`` changes nothing."""
     margin, gap = config.margin_mm, config.gap_mm
-    page_width, page_height = PAGE_A3
+    page_width, page_height = landscape_size(page_format)
     height = band_height(legend_height, panel)
     band = Rect(margin, page_height - margin - height, page_width - 2 * margin, height)
     map_rect = Rect(margin, margin, page_width - 2 * margin, band.y - gap - margin)

@@ -24,22 +24,31 @@ SCALE_BAR_DEFAULT_SIZE = (80.0, 18.0)
 SCALE_BAR_LABEL_HEIGHT = 5.0
 SCALE_BAR_PADDING = 2.0
 DECORATION_GAP_MM = 2.0
+# Distance (mm) between a decoration and the map frame edge.
+NORTH_ARROW_MARGIN_MM = 4.0
+SCALE_BAR_MARGIN_MM = 3.0
+INSET_MARGIN_MM = 3.0
 # A decoration covering at most this share of content cells counts as free;
 # up to LIGHT_SHARE it is lightly covering. Anchors are compared by these
 # classes only, so a decoration never leaves its conventional position to
 # gain a few percent on a map that is covered everywhere.
 FREE_SHARE = 0.02
 LIGHT_SHARE = 0.15
-
-
-def coverage_class(share: float) -> int:
-    """0 free, 1 light, 2 heavy coverage of map content."""
-    return 0 if share <= FREE_SHARE else 1 if share <= LIGHT_SHARE else 2
+COVERAGE_FREE, COVERAGE_LIGHT, COVERAGE_HEAVY = 0, 1, 2
 
 TOP_LEFT, TOP_RIGHT = "top_left", "top_right"
 BOTTOM_LEFT, BOTTOM_RIGHT = "bottom_left", "bottom_right"
 TOP_CENTER, BOTTOM_CENTER = "top_center", "bottom_center"
 MIDDLE_LEFT, MIDDLE_RIGHT = "middle_left", "middle_right"
+
+
+def coverage_class(share: float) -> int:
+    """Coverage class of map content: 0 free, 1 light, 2 heavy."""
+    if share <= FREE_SHARE:
+        return COVERAGE_FREE
+    if share <= LIGHT_SHARE:
+        return COVERAGE_LIGHT
+    return COVERAGE_HEAVY
 
 
 @dataclass(frozen=True)
@@ -110,6 +119,31 @@ def _grown(rect: Rect, by: float) -> Rect:
     return Rect(rect.x - by, rect.y - by, rect.width + 2 * by, rect.height + 2 * by)
 
 
+@dataclass(frozen=True)
+class _AnchorOption:
+    """A collision-free anchor of one decoration and the content it covers."""
+
+    coverage: int
+    preference: int
+    anchor: str
+    rect: Rect
+    share: float
+
+    def rank(self) -> Tuple[int, int]:
+        """Lower is better: coverage class first, cartographic preference second."""
+        return (self.coverage, self.preference)
+
+
+def _collides(rect: Rect, frame: Rect, placed: Dict[str, PlacedDecoration]) -> bool:
+    """Outside the frame or closer than the gap to an already placed decoration."""
+    if not frame.contains(rect):
+        return True
+    return any(
+        _grown(other.rect, DECORATION_GAP_MM).overlaps(rect)
+        for other in placed.values()
+    )
+
+
 def place_decorations(
     frame: Rect,
     requests: Sequence[DecorationRequest],
@@ -122,32 +156,32 @@ def place_decorations(
     """
     placed: Dict[str, PlacedDecoration] = {}
     for request in requests:
-        options = []
+        options: list[_AnchorOption] = []
         default_share = None
-        for index, anchor in enumerate(request.anchors):
+        for preference, anchor in enumerate(request.anchors):
             rect = anchored_rect(
                 frame, request.width, request.height, request.margin, anchor
             )
             share = occupancy.occupied_share(rect) if occupancy else 0.0
             if default_share is None:
                 default_share = share
-            if not frame.contains(rect) or any(
-                _grown(other.rect, DECORATION_GAP_MM).overlaps(rect)
-                for other in placed.values()
-            ):
+            if _collides(rect, frame, placed):
                 continue
-            rank = coverage_class(share)
-            options.append((rank, index, anchor, rect, share))
+            options.append(
+                _AnchorOption(coverage_class(share), preference, anchor, rect, share)
+            )
         if not options:
             raise ValueError("%s does not fit the map frame" % request.name)
-        _, _, anchor, rect, share = min(options, key=lambda item: item[:2])
+        best = min(options, key=_AnchorOption.rank)
         placed[request.name] = PlacedDecoration(
             name=request.name,
-            rect=rect,
-            anchor=anchor,
-            occupied_share=share,
+            rect=best.rect,
+            anchor=best.anchor,
+            occupied_share=best.share,
             default_share=default_share or 0.0,
-            free_position_available=any(item[0] == 0 for item in options),
+            free_position_available=any(
+                option.coverage == COVERAGE_FREE for option in options
+            ),
         )
     return placed
 
@@ -156,7 +190,7 @@ def north_arrow_request() -> DecorationRequest:
     return DecorationRequest(
         "north_arrow",
         *NORTH_ARROW_SIZE,
-        4.0,
+        NORTH_ARROW_MARGIN_MM,
         (TOP_LEFT, TOP_RIGHT, MIDDLE_LEFT, MIDDLE_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT),
     )
 
@@ -166,8 +200,19 @@ def scale_bar_request(width: float, height: float) -> DecorationRequest:
         "scale_bar",
         width,
         height,
-        3.0,
+        SCALE_BAR_MARGIN_MM,
         (BOTTOM_LEFT, BOTTOM_RIGHT, BOTTOM_CENTER, TOP_LEFT, TOP_RIGHT, TOP_CENTER),
+    )
+
+
+def notes_request(width: float, height: float) -> DecorationRequest:
+    """Notes moved into the map frame: corners away from the scale bar first."""
+    return DecorationRequest(
+        "notes",
+        width,
+        height,
+        SCALE_BAR_MARGIN_MM,
+        (BOTTOM_RIGHT, TOP_RIGHT, BOTTOM_LEFT, TOP_LEFT, MIDDLE_RIGHT, MIDDLE_LEFT),
     )
 
 
@@ -183,7 +228,7 @@ def inset_request(frame: Rect) -> DecorationRequest:
     return DecorationRequest(
         "inset_map",
         *inset_size(frame),
-        3.0,
+        INSET_MARGIN_MM,
         (TOP_RIGHT, TOP_LEFT, BOTTOM_RIGHT, BOTTOM_LEFT),
     )
 
@@ -202,7 +247,10 @@ def scale_bar_layout(background: Rect) -> ScaleBarPlacement:
     """Label on top, bar below it, both inset in the background."""
     return ScaleBarPlacement(
         background=background,
-        bar_origin=(background.x + SCALE_BAR_PADDING, background.y + 5),
+        bar_origin=(
+            background.x + SCALE_BAR_PADDING,
+            background.y + SCALE_BAR_LABEL_HEIGHT,
+        ),
         label=Rect(
             background.x + SCALE_BAR_PADDING,
             background.y,
@@ -213,19 +261,21 @@ def scale_bar_layout(background: Rect) -> ScaleBarPlacement:
 
 
 def north_arrow_rect(map_rect: Rect) -> Rect:
-    return anchored_rect(map_rect, *NORTH_ARROW_SIZE, 4.0, TOP_LEFT)
+    return anchored_rect(map_rect, *NORTH_ARROW_SIZE, NORTH_ARROW_MARGIN_MM, TOP_LEFT)
 
 
 def scale_bar_placement(map_rect: Rect) -> ScaleBarPlacement:
     """Historical fixed scale bar block in the lower-left map corner."""
     return scale_bar_layout(
-        anchored_rect(map_rect, *SCALE_BAR_DEFAULT_SIZE, 3.0, BOTTOM_LEFT)
+        anchored_rect(
+            map_rect, *SCALE_BAR_DEFAULT_SIZE, SCALE_BAR_MARGIN_MM, BOTTOM_LEFT
+        )
     )
 
 
 def inset_rect(map_rect: Rect) -> Rect:
     """Locator inset in the upper-right map corner, at most 30 % of the frame."""
-    return anchored_rect(map_rect, *inset_size(map_rect), 3.0, TOP_RIGHT)
+    return anchored_rect(map_rect, *inset_size(map_rect), INSET_MARGIN_MM, TOP_RIGHT)
 
 
 def map_decorations(map_rect: Rect) -> MapDecorations:
