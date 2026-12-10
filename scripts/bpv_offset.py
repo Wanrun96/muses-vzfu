@@ -1,32 +1,84 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
-# Step bpv: offset between the ellipsoidal heights of DMR 5.0 (ETRS89, INSPIRE WCS) and Bpv, estimated from OSM peaks with "ele":
-# median of (DMR - ele) at peaks inside the DMR. Writes data/bpv_offset.txt (used when sites/*.yaml has no bpv_offset).
-# Typical values in Slovakia 40 – 46 m; check the result on a few elevation points of ZM SR.
-import os, sys, json
+# Step bpv: representative ellipsoidal-to-Bpv offset from the official DVRM05 grid.
+import io
+import os
+import sys
+import zipfile
+
 import numpy as np
 from osgeo import gdal, osr
-sys.path.insert(0, os.path.dirname(__file__))
-from site_cfg import RAW, RAST, ROOT, cfg
-if cfg("bpv_offset") is not None:
-    print("bpv_offset in sites/*.yaml:", cfg("bpv_offset")); sys.exit(0)
-ds = gdal.Open(os.path.join(RAST, "dmr_2m.tif")); gt = ds.GetGeoTransform(); a = ds.ReadAsArray().astype(float)
-src = osr.SpatialReference(); src.ImportFromEPSG(4326); src.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
-dst = osr.SpatialReference(); dst.ImportFromEPSG(5514); dst.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
-ct = osr.CoordinateTransformation(src, dst)
-diff = []
-for e in json.load(open(os.path.join(RAW, "osm_ele.json"), encoding="utf8"))["elements"]:
-    try: ele = float(str(e["tags"]["ele"]).replace(",", ".").split()[0])
-    except Exception: continue
-    x, y, _ = ct.TransformPoint(e["lon"], e["lat"])
-    c = int((x - gt[0]) / gt[1]); r = int((y - gt[3]) / gt[5])
-    if 2 <= r < a.shape[0] - 2 and 2 <= c < a.shape[1] - 2:
-        z = a[r - 2:r + 3, c - 2:c + 3].max()          # peak = local maximum (OSM points are a few m off)
-        if z > -9000: diff.append(z - ele)
-diff = np.array(diff)
-ok = diff[(diff > 30) & (diff < 60)]                  # outliers: wrong ele tags
-if len(ok) < 3:
-    raise SystemExit("Málo kót OSM (%d) – zadaj bpv_offset ručne v sites/*.yaml (pre SR typicky 40 – 46 m)" % len(ok))
-v = float(np.median(ok))
-open(os.path.join(ROOT, "data", "bpv_offset.txt"), "w").write("%.1f %d\n" % (v, len(ok)))
-print("Bpv offset %.1f m (median of %d peaks, spread %.1f – %.1f)" % (v, len(ok), ok.min(), ok.max()))
+
+
+DVRM05_URL = "https://www.skgeodesy.sk/files/gku/produkty-sluzby/na-stiahnutie/slovakia_etrs89h_to_baltic1957.zip"
+DVRM05_FILENAME = "Slovakia_ETRS89h_to_Baltic1957.gtx"
+
+
+def sample_dvrm05(grid, extent, samples_per_axis=5):
+    x0, y0, x1, y1 = extent
+    src = osr.SpatialReference()
+    src.ImportFromEPSG(5514)
+    src.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    dst = osr.SpatialReference()
+    dst.ImportFromEPSG(4326)
+    dst.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    transform = osr.CoordinateTransformation(src, dst)
+
+    gt = grid.GetGeoTransform()
+    band = grid.GetRasterBand(1)
+    nodata = band.GetNoDataValue()
+    values = []
+    for row in range(samples_per_axis):
+        y = y0 + (row + 0.5) * (y1 - y0) / samples_per_axis
+        for col in range(samples_per_axis):
+            x = x0 + (col + 0.5) * (x1 - x0) / samples_per_axis
+            lon, lat, _ = transform.TransformPoint(x, y)
+            pixel = int((lon - gt[0]) / gt[1])
+            line = int((lat - gt[3]) / gt[5])
+            if not (0 <= pixel < grid.RasterXSize and 0 <= line < grid.RasterYSize):
+                continue
+            value = float(band.ReadAsArray(pixel, line, 1, 1)[0, 0])
+            if not np.isfinite(value) or (nodata is not None and value == nodata):
+                continue
+            values.append(value)
+    if not values:
+        raise RuntimeError("DVRM05 contains no valid samples in the cadastral-area extent")
+    return values
+
+
+def main():
+    sys.path.insert(0, os.path.dirname(__file__))
+    from fetch import get
+    from site_cfg import EXT, RAW, ROOT, cfg
+
+    if cfg("bpv_offset") is not None:
+        print("bpv_offset in sites/*.yaml:", cfg("bpv_offset"))
+        return
+    if EXT is None:
+        raise RuntimeError("Area extent is unavailable; run the boundary and preparation steps first")
+
+    grid_dir = os.path.join(RAW, "dvrm05_gtx")
+    grid_path = os.path.join(grid_dir, DVRM05_FILENAME)
+    if not os.path.exists(grid_path):
+        os.makedirs(grid_dir, exist_ok=True)
+        with zipfile.ZipFile(io.BytesIO(get(DVRM05_URL, timeout=120))) as archive:
+            member = next((name for name in archive.namelist() if name.lower().endswith(".gtx")), None)
+            if member is None:
+                raise RuntimeError("Official DVRM05 archive did not contain a GTX grid")
+            with open(grid_path, "wb") as output:
+                output.write(archive.read(member))
+
+    grid = gdal.Open(grid_path)
+    if grid is None:
+        raise RuntimeError("Could not open official DVRM05 grid: " + grid_path)
+    values = sample_dvrm05(grid, EXT)
+    offset = float(np.median(values))
+    out = os.path.join(ROOT, "data", "bpv_offset.txt")
+    with open(out, "w", encoding="ascii") as output:
+        output.write("%.3f %d DVRM05\n" % (offset, len(values)))
+    print("Bpv offset %.3f m from official DVRM05; %d samples, range %.3f – %.3f m" %
+          (offset, len(values), min(values), max(values)))
+
+
+if __name__ == "__main__":
+    main()

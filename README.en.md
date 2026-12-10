@@ -97,6 +97,48 @@ To process another area:
    | `data/<area>.gpkg` | Spatial layers for further work in QGIS |
    | `log/` | Processing logs and error messages |
 
+## Adaptive map layouts
+
+Map sheets remain A3 in S-JTSK (EPSG:5514). The renderer evaluates classic
+landscape, wide landscape, portrait, and validated legacy-fallback candidates.
+It fits the complete requested extent, selects the largest available standard
+scale, measures legend dimensions in QGIS, and keeps legend text at or above
+7 pt. Each successful sheet also gets a JSON quality report beside its PDF;
+PNG previews are still written under `mapy/nahlad/`.
+The report marks auxiliary-element overlap validation as incomplete and uses
+`null` for `invalid_overlaps` rather than claiming that no overlaps were found.
+
+Layout defaults can be overridden in a site's YAML file:
+
+```yaml
+layout:
+  page:
+    format: A3
+    orientation: auto
+    margin_mm: 8
+    gap_mm: 4
+  templates:
+    allowed: [classic, horizontal, vertical]
+    fallback: legacy
+  map:
+    extent_padding: 0.04
+    target_area_ratio: 0.65
+  scale:
+    preferred_is_minimum: false
+    allowed: [1000, 2000, 5000, 10000, 15000, 20000, 25000, 50000, 75000, 100000, 150000, 200000]
+  legend:
+    font_size: 8
+    minimum_font_size: 7
+    max_columns: 3
+  export:
+    pdf_dpi: 300
+    png_dpi: 110
+```
+
+`preferred_is_minimum: false` lets the engine use a larger map scale when the
+entire territory fits. The legacy layout is considered only when no adaptive
+candidate passes geometry and legend-fit checks.
+
 Processing takes approximately 15 to 60 minutes, depending on the area and data service response times. Individual steps can be run separately:
 
 ```
@@ -115,7 +157,7 @@ Downloaded inputs are reused from `work/<area>/data/raw/`. Delete a specific cac
 | `obvod` | Project boundary, excluded areas, separate parts and areas for table 1 | `obvod_vymery.csv` |
 | `stiahnut` | BPEJ, wind erosion and LPIS (VÚPOP); geology and IG/HG regions (ŠGÚDŠ); DMR 5.0 and cadastral areas (ÚGKK); ZBGIS WMS layers; Third Military Survey, ZM SR and orthophotos; OSM roads, streams, land use, protected areas and elevation points | `data/raw/` |
 | `priprava` | Import to GeoPackage; terrain models at 2 m and 10 m resolution, hillshade, slope and aspect | `data/raster/` |
-| `bpv` | Estimate the offset from ellipsoidal DMR heights to Bpv using the median difference from OSM elevation points | `data/bpv_offset.txt` |
+| `bpv` | Convert ellipsoidal DMR heights to Bpv using the official DVRM05 model (GKÚ), sampled across the area | `data/bpv_offset.txt` |
 | `ls` | Slope length and steepness factor LS using GRASS `r.watershed` | `dlzka_svahu.tif` |
 | `vm1` | Current landscape structure in 18 categories from ZBGIS masks, LPIS and OSM; protected areas layer | `VM1_bilancia_sucasne_vyuzitie.csv` |
 | `historia` | Derive historical land use for 1876 to 1884 from Third Military Survey symbols | `B_UM7_historicke_vs_sucasne.csv` |
@@ -177,7 +219,7 @@ work/                 local inputs and outputs, excluded from Git
 
 ## Data sources and methodology
 
-ÚGKK SR supplies ZBGIS, INSPIRE CP and EL data, including DMR 5.0, the Third Military Survey, ZM SR and orthophotos. BPEJ, wind erosion and LPIS data come from NPPC–VÚPOP. The Geological Map of Slovakia at 1:50,000, IG and HG regionalisation, and Landscape Atlas of Slovakia data come from ŠGÚDŠ. OpenStreetMap data are credited to © OpenStreetMap contributors under the ODbL licence. Sources are listed in each map's information block and must be retained when maps are reused.
+ÚGKK SR supplies ZBGIS, INSPIRE CP and EL data, including DMR 5.0, the Third Military Survey, ZM SR and orthophotos. Heights are converted to Bpv using the official DVRM05 model from GKÚ Bratislava (CC BY). BPEJ, wind erosion and LPIS data come from NPPC–VÚPOP. The Geological Map of Slovakia at 1:50,000, IG and HG regionalisation, and Landscape Atlas of Slovakia data come from ŠGÚDŠ. OpenStreetMap data are credited to © OpenStreetMap contributors under the ODbL licence. Sources are listed in each map's information block and must be retained when maps are reused.
 
 KES follows Reháčková, T. and Pauditšová, E. (2007): ecological stability degrees from table 4 and the KES assessment scale from table 5.
 

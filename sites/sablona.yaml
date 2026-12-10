@@ -18,7 +18,7 @@ autor: Meno Priezvisko, krúžok      # do rohovej pečiatky máp
 datum: 12/2026
 datum_text: december 2026
 rok: "2026"
-# bpv_offset: 43.0                  # elipsoidické výšky DMR − Bpv; bez hodnoty ho odhadne krok bpv z kót OSM
+# bpv_offset: 43.0                  # manuálny posun; inak sa použije oficiálny model DVRM05
 
 # ruses:
 #   nazov: RÚSES okresu ... (SAŽP 20xx)

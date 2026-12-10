@@ -3,14 +3,12 @@
 # All 13 maps of MÚSES (B_UM-1 – B_UM-7, VM 1 – VM 3).
 # Notes and legend labels: generated from the data; a site may replace them in sites/*.yaml
 #   texty.poznamky.<sheet>: [lines with {placeholders}], texty.zdroje.<sheet>: "...", texty.legenda.<key>: "..."
+import os
 import sys, csv, json
 from layout import *
-import layout
+from common import processing
 from qgis.PyQt.QtGui import QColor
 
-k = vlayer("katastre", subset="nazov = '%s'" % KU["nazov"].replace("'", "''"))
-for f in k.getFeatures():
-    layout.KU_KOD = f["kod"]
 SRC_BASE = "hranica obvodu PPÚ (zadanie), ZBGIS © ÚGKK SR, OpenStreetMap"
 RUSES = cfg("ruses.skratka", "RÚSES")
 RUSES_N = cfg("ruses.nazov", "")
@@ -248,7 +246,7 @@ def bum4a():
         desc.setdefault(h, set()).add("%s, %s" % (f["Podne_typy"], f["Popis_Zrnitost"])); areah[h] = areah.get(h, 0) + a
     cats = [(h, "HPJ %s – %s (%s ha)" % (h, "; ".join(sorted(desc[h])), ha(areah[h])), fill_sym(HPJ_COL.get(h, _AUTO[i % len(_AUTO)]), "#555555", 0.15))
             for i, h in enumerate(present) if areah[h] >= 0.05]
-    b.setRenderer(QgsCategorizedSymbolRenderer("substr(\"BPEJ\",3,2)", [QgsRendererCategory(v, sy, l) for v, l, sy in cats]))
+    categorized(b, "substr(\"BPEJ\",3,2)", cats)  # wraps long HPJ labels for the legend
     label(b, "if($area > 20000, BPEJ, '')", 6, "#000000"); s.add(b)
     agg = {}
     for c, sk, t, z, a in rows:
