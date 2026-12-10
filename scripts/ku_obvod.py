@@ -6,11 +6,12 @@
 # Only an approximation of the real obvod – for a real project use the boundary from the assignment / OÚ PLO.
 import os, sys, json, urllib.parse
 sys.path.insert(0, os.path.dirname(__file__))
-from site_cfg import SITE, KU, ROOT, RAW, SRC_OBVOD, cfg
-from fetch import get
+from site_cfg import SITE, KU, ROOT, RAW, SRC_OBVOD, cfg, qgis_paths
+from fetch import get, overpass_query
 from qgis.core import *
-QgsApplication.setPrefixPath(os.path.join(os.environ.get("QGIS_ROOT") or cfg("qgis", r"C:\Program Files\QGIS 4.2.3"), "apps", "qgis"), True)
+QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
+import atexit; atexit.register(app.exitQgis)   # bez exitQgis() QGIS na Linuxe pri skončení padá
 CRS = QgsCoordinateReferenceSystem("EPSG:5514")
 
 if cfg("obvod_shp"):
@@ -36,7 +37,7 @@ if not os.path.exists(out_lu):
     b = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
     ql = ('[out:json][timeout:300];(way["landuse"~"^(residential|commercial|retail|industrial|garages|construction)$"](%s);'
           'relation["landuse"~"^(residential|commercial|retail|industrial)$"](%s););out geom;' % (b, b))
-    data = get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode(), timeout=600)
+    data = overpass_query(ql)   # write only after a successful download
     open(out_lu, "wb").write(data)
 back = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsProject.instance())
 polys = []

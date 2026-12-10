@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from typing import Any, Optional, Tuple
 
-from qgis.core import QgsFeatureRequest, QgsGeometry, QgsProject, QgsRectangle
+from qgis.core import QgsApplication, QgsFeatureRequest, QgsGeometry, QgsProject, QgsRectangle
 
 from .engine import EngineSettings, LayoutEngine
 from .export.manager import ExportManager
@@ -23,7 +23,7 @@ from .rendering.resources import ProjectResources
 from .report import ReportWriter
 from .styling.layers import LayerSource
 
-NORTH_ARROW = ("apps", "qgis", "svg", "arrows", "NorthArrow_02.svg")
+NORTH_ARROW = ("svg", "arrows", "NorthArrow_02.svg")
 
 _DEFAULT_ENGINE: Optional[LayoutEngine] = None
 
@@ -41,13 +41,25 @@ def create_engine(
         settings=settings,
         resources=ProjectResources(project),
         renderer=LayoutRenderer(
-            project, crs, os.path.join(qgis_root, *NORTH_ARROW), settings.typography
+            project, crs, north_arrow_path(qgis_root), settings.typography
         ),
         exporter=ExportManager(write_pdf, write_png),
         reporter=ReportWriter(),
         boundary_loader=lambda: layer_source.vector("obvod"),
         tile_filter=boundary_intersects,
     )
+
+
+def north_arrow_path(qgis_root: str) -> str:
+    """QGIS north arrow SVG.
+
+    Taken from the QGIS data directory (``pkgDataPath``), which is right on Windows and on Linux;
+    ``<qgis_root>/apps/qgis`` exists only in Windows installations and is the fallback.
+    """
+    path = os.path.join(QgsApplication.pkgDataPath(), *NORTH_ARROW)
+    if os.path.isfile(path):
+        return path
+    return os.path.join(qgis_root, "apps", "qgis", *NORTH_ARROW)
 
 
 def boundary_intersects(boundary: Any, bounds: Tuple[float, ...]) -> bool:

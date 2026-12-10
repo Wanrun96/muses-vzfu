@@ -1,0 +1,258 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+# Celé spracovanie MÚSES + VZFU na serveroch GitHub (QGIS 4.2.3 + GRASS v Docker kontajneri).
+# Spustenie: Actions -> Mapy MÚSES a VZFU -> Run workflow. Výsledok: ZIP na stránke behu (Artifacts).
+# Služby ÚGKK (skgeodesy.sk) neprijímajú spojenia zo serverov GitHub v USA. Preto sa k nim ide cez
+# WireGuard VPN s výstupom v Európe: konfigurácia sa vloží do tajomstva repozitára WG_CONFIG.
+# Cez VPN idú len adresy ÚGKK, ostatná komunikácia ide priamo.
+name: Mapy MÚSES a VZFU
+
+on:
+  workflow_dispatch:
+    inputs:
+      kod:
+        description: "Kód k. ú. (6 číslic, napr. 838039)"
+        required: false
+      nazov:
+        description: "Názov k. ú. presne podľa katastra (napr. Modra)"
+        required: false
+      obec:
+        description: "Obec (prázdne = názov k. ú.)"
+        required: false
+      okres:
+        description: "Okres (povinné pri zadaní kódu)"
+        required: false
+      kraj:
+        description: "Kraj (povinné pri zadaní kódu, napr. Bratislavský)"
+        required: false
+      autor:
+        description: "Autor na mapách"
+        required: false
+      site:
+        description: "Alebo existujúca konfigurácia zo sites/ (napr. modra) – potom sa polia vyššie ignorujú"
+        required: false
+      len_test:
+        description: "Len overiť dostupnosť služieb (bez výpočtu)"
+        type: boolean
+        default: false
+      lang:
+        description: "Jazyk výpisov"
+        type: choice
+        options: [sk, en]
+        default: sk
+  # volanie z iného workflow (žiadosť cez formulár Issues: issue-maps.yml)
+  workflow_call:
+    inputs:
+      kod: {type: string, required: false}
+      nazov: {type: string, required: false}
+      obec: {type: string, required: false}
+      okres: {type: string, required: false}
+      kraj: {type: string, required: false}
+      autor: {type: string, required: false}
+      site: {type: string, required: false}
+      len_test: {type: boolean, required: false, default: false}
+      lang: {type: string, required: false, default: sk}
+    outputs:
+      pdf:
+        description: Počet vytvorených mapových listov PDF
+        value: ${{ jobs.maps.outputs.pdf }}
+      chyby:
+        description: Skripty, ktoré skončili chybou
+        value: ${{ jobs.maps.outputs.chyby }}
+
+permissions:
+  contents: read
+
+jobs:
+  maps:
+    name: Mapy ${{ inputs.site || inputs.nazov || 'modra' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    # bezplatná VPN dovolí len jedno pripojenie: všetky výpočty (ručné aj z formulára) idú po jednom
+    concurrency:
+      group: proton-vpn
+      cancel-in-progress: false
+    outputs:
+      pdf: ${{ steps.pack.outputs.pdf }}
+      chyby: ${{ steps.pack.outputs.chyby }}
+    env:
+      IMAGE: qgis/qgis:4.2.3
+      # cez VPN: ÚGKK (blokuje USA) a hlavný server Overpass (odmieta servery GitHub)
+      UGKK_HOSTS: inspirews.skgeodesy.sk zbgisws.skgeodesy.sk overpass-api.de
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: VPN pre služby ÚGKK
+        env:
+          WG_CONFIG: ${{ secrets.WG_CONFIG }}
+          WG_CONFIG_2: ${{ secrets.WG_CONFIG_2 }}   # nepovinná záložná konfigurácia (iný server)
+        run: |
+          if [ -z "$WG_CONFIG" ]; then
+            echo "::warning::Tajomstvo WG_CONFIG nie je nastavené – služby ÚGKK pravdepodobne nebudú dostupné."
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq wireguard-tools > /dev/null
+          # ipinfo.io ide tiež cez tunel – ukáže, z akej krajiny VPN vychádza
+          ips=$(for h in $UGKK_HOSTS ipinfo.io; do getent ahostsv4 "$h" | awk '{print $1"/32"}'; done | sort -u | paste -sd, -)
+          echo "Cez VPN: $ips"
+          # kontajner Docker má MTU 1500, tunel 1420: zmenšiť TCP MSS, inak sa veľké pakety stratia
+          sudo iptables -t mangle -A FORWARD -o wg0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+          # Bezplatné servery Proton niekedy prijmú spojenie, ale neprenášajú dáta: overiť ÚGKK a pri zlyhaní
+          # pripojiť znova (striedavo WG_CONFIG a WG_CONFIG_2, ak je nastavená).
+          ok=0
+          for i in 1 2 3 4; do
+            conf="$WG_CONFIG"
+            if [ -n "$WG_CONFIG_2" ] && [ $((i % 2)) = 0 ]; then conf="$WG_CONFIG_2"; fi
+            # Len adresy ÚGKK a Overpass cez tunel; bez DNS (rieši ho runner) a bez IPv6.
+            printf '%s\n' "$conf" | tr -d '\r' \
+              | sed -E '/^\s*DNS\s*=/d; s|^\s*AllowedIPs\s*=.*|AllowedIPs = '"$ips"'|; /^\s*Address\s*=/ s/,\s*[0-9a-fA-F:]+:[0-9a-fA-F:\/]*//g' \
+              | sudo tee /etc/wireguard/wg0.conf > /dev/null
+            sudo chmod 600 /etc/wireguard/wg0.conf
+            sudo wg-quick up wg0 2>&1 | grep -v '^\[#\]' || true
+            sleep 3
+            code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 15 -m 40 \
+              "https://inspirews.skgeodesy.sk/geoserver/cp/ows?service=WFS&request=GetCapabilities" || true)
+            echo "Pokus $i: ÚGKK cez VPN odpovedá $code"
+            case "$code" in 2*|3*) ok=1; break ;; esac
+            sudo wg-quick down wg0 > /dev/null 2>&1 || true
+            sleep $((20 * i))
+          done
+          echo "Výstup VPN:"; curl -s -m 20 https://ipinfo.io/json | grep -E '"(ip|city|country|org)"' || echo "  ipinfo.io cez tunel neodpovedá"
+          sudo wg show wg0 2>/dev/null | grep -E 'endpoint|handshake|transfer' || true
+          if [ $ok = 0 ]; then
+            echo "::error::Cez VPN sa nepodarilo spojiť so službami ÚGKK ani po 4 pokusoch. Server VPN je pravdepodobne preťažený – skúste to neskôr, prípadne pridajte tajomstvo WG_CONFIG_2 s iným serverom."
+          fi
+
+      - name: Dostupnosť dátových služieb
+        run: |
+          fail=0
+          for url in \
+            "https://inspirews.skgeodesy.sk/geoserver/cp/ows?service=WFS&request=GetCapabilities" \
+            "https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?service=WMS&request=GetCapabilities" \
+            "https://portal.vupop.sk/arcgis/rest/services?f=json" \
+            "https://ags.geology.sk/arcgis/rest/services?f=json" \
+            "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%3Bnode%281%29%3Bout%3B"; do
+            code=$(curl -s -o /dev/null -A muses-vzfu -w '%{http_code}' --connect-timeout 20 -m 90 "$url" || true)
+            echo "$code  $url"
+            echo "| $code | ${url%%\?*} |" >> /tmp/hosts.md
+            case "$code" in
+              2*|3*) ;;
+              *) case "$url" in
+                   *overpass*) echo "::warning::Overpass (OSM) teraz odpovedá $code – skripty to skúsia znova." ;;
+                   *) fail=1 ;;
+                 esac ;;
+            esac
+          done
+          { echo "### Dostupnosť služieb"; echo "| HTTP | služba |"; echo "|---|---|"; cat /tmp/hosts.md; } >> "$GITHUB_STEP_SUMMARY"
+          if [ $fail = 1 ]; then
+            echo "::error::Niektoré dátové služby nie sú dostupné (000 = spojenie zlyhalo). Pri ÚGKK skontrolujte tajomstvo WG_CONFIG."
+            exit 1
+          fi
+
+      - name: Kontajner QGIS
+        if: inputs.len_test != true
+        run: |
+          docker run -d --name qgis -v "$PWD:/repo" -w /repo \
+            -e QT_QPA_PLATFORM=offscreen -e XDG_RUNTIME_DIR=/tmp/runtime-root \
+            -e PYTHONUTF8=1 -e PYTHONIOENCODING=utf-8 -e DEBIAN_FRONTEND=noninteractive \
+            "$IMAGE" sleep infinity
+          docker exec qgis bash -ec '
+            mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              python3-yaml python3-numpy python3-scipy python3-pil fonts-liberation zip > /dev/null
+            command -v grass >/dev/null || apt-get install -y -qq --no-install-recommends grass > /dev/null
+            fc-cache -f > /dev/null
+            python3 -c "from qgis.core import Qgis; print(\"QGIS\", Qgis.version())"
+            grass --version | head -1
+            fc-match Arial
+            python3 - <<PY
+          import sys; sys.path.insert(0, "scripts")
+          import os; os.environ["KP_SITE"] = "modra"
+          from fetch import get
+          d = get("https://inspirews.skgeodesy.sk/geoserver/cp/ows?service=WFS&version=2.0.0&request=GetCapabilities", tries=1, timeout=60)
+          print("ÚGKK z kontajnera: OK,", len(d), "B")
+          PY
+          '
+
+      - name: Konfigurácia územia
+        if: inputs.len_test != true
+        id: site
+        env:
+          SITE: ${{ inputs.site }}
+          KU_KOD: ${{ inputs.kod }}
+          KU_NAZOV: ${{ inputs.nazov }}
+          KU_OBEC: ${{ inputs.obec }}
+          KU_OKRES: ${{ inputs.okres }}
+          KU_KRAJ: ${{ inputs.kraj }}
+          AUTOR: ${{ inputs.autor }}
+        run: |
+          name=$(docker exec -e SITE -e KU_KOD -e KU_NAZOV -e KU_OBEC -e KU_OKRES -e KU_KRAJ -e AUTOR \
+            qgis python3 tools/site_from_inputs.py)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "### Konfigurácia sites/$name.yaml" >> "$GITHUB_STEP_SUMMARY"
+          { echo '```yaml'; grep -v '^\s*#' "sites/$name.yaml" | sed '/^\s*$/d' | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cesta k pracovnému priečinku
+        if: inputs.len_test != true
+        id: work
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+        run: |
+          w=$(docker exec -e SITE qgis python3 -c "import os,sys; os.environ['KP_SITE']=os.environ['SITE']; sys.path.insert(0,'scripts'); import site_cfg; print(os.path.relpath(site_cfg.RAW, '/repo'))")
+          echo "raw=$w" >> "$GITHUB_OUTPUT"; echo "$w"
+
+      # Stiahnuté údaje sa ukladajú do cache: opakovaný beh pre to isté územie ich už nesťahuje.
+      # Pri podozrení na poškodené údaje: Actions -> Caches -> zmazať raw-<územie>-*.
+      - name: Obnovenie stiahnutých údajov z cache
+        if: inputs.len_test != true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.work.outputs.raw }}
+          key: raw-${{ steps.site.outputs.name }}-${{ github.run_id }}
+          restore-keys: raw-${{ steps.site.outputs.name }}-
+
+      - name: Spracovanie (približne 45 minút)
+        if: inputs.len_test != true
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+          LANG_CLI: ${{ inputs.lang || 'sk' }}
+        run: |
+          set -o pipefail
+          docker exec -e SITE -e LANG_CLI qgis bash -c 'python3 run.py --site "$SITE" --lang "$LANG_CLI"' | tee /tmp/run.txt
+
+      - name: Uloženie stiahnutých údajov do cache
+        if: always() && steps.work.outputs.raw != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.work.outputs.raw }}
+          key: raw-${{ steps.site.outputs.name }}-${{ github.run_id }}
+
+      - name: Balík výsledkov
+        id: pack
+        if: always() && steps.site.outputs.name != ''
+        env:
+          SITE: ${{ steps.site.outputs.name }}
+        run: |
+          docker exec -e SITE qgis bash -c '
+            work=$(python3 -c "import os,sys; os.environ[\"KP_SITE\"]=sys.argv[1]; sys.path.insert(0,\"scripts\"); import site_cfg; print(site_cfg.ROOT)" "$SITE")
+            mkdir -p /repo/out && cd "$work"
+            zip -qr /repo/out/vysledky.zip mapy tabulky log $(ls data/*.gpkg 2>/dev/null | grep -v zbgis_wms) || true
+            echo "Mapové listy PDF: $(find mapy -name "*.pdf" | wc -l), náhľady PNG: $(find mapy -name "*.png" | wc -l)"
+            # pre každý skript koniec jeho výpisu (chyby a traceback)
+            awk "/^===== /{if(n)for(i=1;i<=n;i++)print b[i]; n=0; print; next} {b[++n]=\$0; if(n>25){for(i=1;i<25;i++)b[i]=b[i+1]; n=25}} END{for(i=1;i<=n;i++)print b[i]}" log/run_*.log || true' | tee /tmp/pack.txt
+          { echo "### Výsledky"; grep '^Mapové listy' /tmp/pack.txt; echo "Súbor na stiahnutie je nižšie v časti **Artifacts**."; } >> "$GITHUB_STEP_SUMMARY"
+          echo "pdf=$(grep -o 'PDF: [0-9]*' /tmp/pack.txt | tr -dc '0-9')" >> "$GITHUB_OUTPUT"
+          echo "chyby=$(grep -E ' (CHYBA|ERROR) ' /tmp/run.txt 2>/dev/null | awk '{print $1}' | paste -sd, -)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.site.outputs.name != ''
+        with:
+          name: mapy-${{ steps.site.outputs.name }}
+          path: out/vysledky.zip
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Ukončenie VPN
+        if: always()
+        run: sudo wg-quick down wg0 2>/dev/null || true

@@ -11,7 +11,7 @@ Skripty zo scripts/ sa spúšťajú v samostatných procesoch s vlastnou inicial
 Chyba v príprave obvodu alebo vstupných vrstiev zastaví nadväzujúce spracovanie.
 Výstup: <pracovny_priecinok>/mapy, tabulky, data; log v <pracovny_priecinok>/log/.
 """
-import argparse, os, subprocess, sys, time
+import argparse, glob, os, shutil, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 SCR = os.path.join(REPO, "scripts")
@@ -40,10 +40,23 @@ def qgis_root():
 
 
 def grass_command(script):
+    """Command that runs a GRASS script in a temporary EPSG:5514 project.
+
+    Windows: GRASS from the QGIS installation, started through its environment batch files
+    (a shell command string). Linux: grass from the QGIS prefix or PATH (an argument list).
+    Returns None when GRASS is not found.
+    """
     root = qgis_root()
+    target = os.path.join(SCR, script.split()[1])
+    if os.name != "nt":
+        candidates = sorted(glob.glob(os.path.join(root, "bin", "grass*")))
+        grass = candidates[0] if candidates else shutil.which("grass")
+        if not grass:
+            return None
+        return [grass, "--tmp-project", "EPSG:5514", "--exec", "python3", target]
+
     grass = os.path.join(root, "bin", "grass85.bat")
     if not os.path.exists(grass):
-        import glob
         candidates = sorted(glob.glob(os.path.join(root, "bin", "grass*.bat")))
         grass = candidates[0] if candidates else None
     if not grass:
@@ -60,7 +73,6 @@ def grass_command(script):
         return None
 
     o4w_env, grass_env, python, grass_script = paths
-    target = os.path.join(SCR, script.split()[1])
     return 'call "{}" && call "{}" && "{}" "{}" --tmp-project EPSG:5514 --exec python "{}"'.format(
         o4w_env, grass_env, python, grass_script, target
     )
@@ -75,10 +87,10 @@ def run_script(script, env, log, language="sk"):
         cmd = [sys.executable, os.path.join(SCR, script)]
     t0 = time.time()
     with open(log, "a", encoding="utf8") as lf:
-        lf.write("\n===== %s  %s\n" % (time.strftime("%H:%M:%S"), " ".join(cmd)))
+        lf.write("\n===== %s  %s\n" % (time.strftime("%H:%M:%S"), cmd if isinstance(cmd, str) else " ".join(cmd)))
         lf.flush()
         p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT,
-                           shell=script.startswith("@grass "))
+                           shell=isinstance(cmd, str))
     print("  %-18s %s  (%.0f s)" % (script.replace("@grass ", ""), "OK" if p.returncode == 0 else cli_text("error_status", language, code=p.returncode), time.time() - t0))
     return p.returncode
 

@@ -4,8 +4,11 @@ import sys
 from pathlib import Path
 import unittest
 
-import numpy as np
-from osgeo import gdal, osr
+try:
+    import numpy as np
+    from osgeo import gdal, osr
+except ImportError:  # CI checks run without GDAL; the test runs wherever GDAL is installed
+    raise unittest.SkipTest("GDAL (osgeo) and numpy are required")
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
