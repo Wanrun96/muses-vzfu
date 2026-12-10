@@ -3,6 +3,7 @@
 # LS factor (USLE) and slope length from DMR 10 m – GRASS r.watershed.
 # Runs inside GRASS (run.py step "ls"):  grass85.bat --tmp-project EPSG:5514 --exec python scripts/ls_grass.py
 import os, sys
+from osgeo import gdal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from site_cfg import RAST
 import grass.script as gs
@@ -10,6 +11,16 @@ R = RAST
 gs.run_command("r.in.gdal", input=os.path.join(R, "dmr_10m.tif"), output="dmr", overwrite=True)
 gs.run_command("g.region", raster="dmr")
 gs.run_command("r.watershed", elevation="dmr", threshold=50, max_slope_length=2000, flags="s", length_slope="ls", slope_steepness="sf", overwrite=True)
-gs.run_command("r.out.gdal", input="ls", output=os.path.join(R, "dlzka_svahu.tif"), format="GTiff", overwrite=True)
-gs.run_command("r.out.gdal", input="sf", output=os.path.join(R, "S_factor.tif"), format="GTiff", overwrite=True)
-print(gs.read_command("r.univar", map="ls", flags="g"))
+ls_path = os.path.join(R, "dlzka_svahu.tif")
+# LS and S are Float64 rasters. GTiff stores colour tables only for Byte/UInt16
+# bands, so GRASS's default colour table would fail with "ERROR 6: SetColorTable()".
+# Flag "c" skips the colour table; pixel values, grid, CRS and NoData stay the same.
+gs.run_command("r.out.gdal", input="ls", output=ls_path, format="GTiff", flags="c", overwrite=True)
+gs.run_command("r.out.gdal", input="sf", output=os.path.join(R, "S_factor.tif"), format="GTiff", flags="c", overwrite=True)
+ls_ds = gdal.Open(ls_path)
+if ls_ds is None:
+    raise RuntimeError("GRASS did not produce " + ls_path)
+stats = ls_ds.GetRasterBand(1).ComputeStatistics(False)
+if stats is None:
+    raise RuntimeError("Could not calculate LS raster statistics")
+print("LS min/max/mean/stddev", stats)

@@ -68,6 +68,14 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in calls], ["step0_obvod.py"])
         self.assertIn("Processing stopped", output)
 
+    def test_bpv_failure_stops_dependent_processing(self):
+        code, calls, output = self.execute(
+            ["--site", "modra", "--steps", "bpv", "ls", "mapy"], results=1
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual([call.args[0] for call in calls], ["bpv_offset.py"])
+        self.assertIn("Processing stopped", output)
+
     def test_noncritical_failure_is_reported_after_following_steps(self):
         code, calls, output = self.execute(
             ["--site", "modra", "--steps", "muses", "mapy"], results=[1, 0, 0, 0, 0, 0]
@@ -87,13 +95,47 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(calls[0].args[0], "ku_obvod.py")
 
     def test_missing_grass_reports_an_english_error(self):
-        with tempfile.TemporaryDirectory() as root, patch.object(run, "qgis_root", return_value=root):
+        with tempfile.TemporaryDirectory() as root, patch.object(run, "qgis_root", return_value=root), \
+                patch.object(run.shutil, "which", return_value=None):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 code = run.run_script("@grass ls_grass.py", {}, str(Path(root) / "run.log"), language="en")
             self.assertEqual(code, 1)
             self.assertIn("GRASS was not found", output.getvalue())
 
+    @unittest.skipUnless(os.name == "nt", "GRASS from the QGIS installation via batch files is Windows-only")
+    def test_grass_runner_preserves_child_exit_status(self):
+        with tempfile.TemporaryDirectory() as root:
+            grass_root = Path(root) / "apps" / "grass" / "grass84" / "etc"
+            grass_root.mkdir(parents=True)
+            for path in (
+                Path(root) / "bin" / "grass84.bat",
+                Path(root) / "bin" / "o4w_env.bat",
+                Path(root) / "bin" / "python3.exe",
+                grass_root / "env.bat",
+                grass_root / "grass84.py",
+            ):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            with patch.object(run, "qgis_root", return_value=root), \
+                    patch.object(run.subprocess, "run", return_value=run.subprocess.CompletedProcess([], 17)) as child:
+                code = run.run_script("@grass ls_grass.py", {}, str(Path(root) / "run.log"))
+            self.assertEqual(code, 17)
+            self.assertIn("grass84.py", child.call_args.args[0])
+            self.assertTrue(child.call_args.kwargs["shell"])
+
+
+    @unittest.skipIf(os.name == "nt", "GRASS from PATH as an argument list is the Linux runner")
+    def test_linux_grass_runner_uses_path_and_preserves_exit_status(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(run, "qgis_root", return_value=root), \
+                patch.object(run.shutil, "which", return_value="/usr/bin/grass"), \
+                patch.object(run.subprocess, "run", return_value=run.subprocess.CompletedProcess([], 17)) as child:
+            code = run.run_script("@grass ls_grass.py", {}, str(Path(root) / "run.log"))
+        self.assertEqual(code, 17)
+        command = child.call_args.args[0]
+        self.assertEqual(command[:5], ["/usr/bin/grass", "--tmp-project", "EPSG:5514", "--exec", "python3"])
+        self.assertTrue(command[5].endswith("ls_grass.py"))
+        self.assertFalse(child.call_args.kwargs["shell"])
 
 if __name__ == "__main__":
     unittest.main()

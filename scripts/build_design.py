@@ -1,253 +1,749 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
-# MÚSES: derived layers – el. lines, proposed road (e.g. R6), PPV, VM 3 MÚSES proposal
-# designed for hilly territory with water erosion on arable slopes (contour strips); wind erosion (windbreaks) is not designed
-import csv, math, json
+"""Derived MÚSES layers for one territory (VM 3 – návrh MÚSES).
+
+Pipeline step ``muses`` of ``run.py``; runs as a script in its own process, one territory per process.
+Designed for hilly territory with water erosion on arable slopes (contour strips); wind erosion
+(windbreaks) is not designed.
+
+Units and CRS: geometry in EPSG:5514 (S-JTSK / Krovak East North), lengths in metres, areas in m² unless a
+name ends with ``_ha``. Heights in m Bpv; DMR NoData -9999.
+
+Outputs (names are a contract with the map scripts, step5_ihlic.py, step3_*.py and build_vzfu.py):
+  GeoPackage: el_vedenie, r6_navrh, ppv, biocentra, biokoridory, interakcne, ip_osi, opatrenia
+  JSON:       data/ppv_classes.json
+  raster:     data/raster/dmr_bpv_10m_design.tif (input of the contour lines)
+  table:      bilancia_prvkov_MUSES.csv
+"""
+import json
+import os
+from dataclasses import dataclass
+
 import numpy as np
 from osgeo import gdal, ogr
-from common import *
 
-obv = next(gpkg_layer("obvod").getFeatures()).geometry()
-ZB = ZBGIS_GPKG
-BPV = bpv_offset()
-RUSES = cfg("ruses.skratka", "RÚSES")
+# common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
+from common import GPKG, RAST, ROOT, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, ppv_rules, save
+from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 
-
-def U(gs):
-    gs = [g for g in gs if g and not g.isEmpty()]
-    return QgsGeometry.unaryUnion(gs) if gs else QgsGeometry()
+import processing
+from qgis.core import QgsGeometry, QgsVectorLayer, QgsWkbTypes
 
 
-def parts(g):
-    return [p for p in g.asGeometryCollection() if not p.isEmpty()] if not g.isEmpty() else []
+# ------------------------------------------------------------ parameters of the current design rules
+# The union of VM1 forest from the 1 m raster has ~600k staircase vertices; GEOS buffer on it needs > 7 GB
+# and returns an empty geometry (Modra), so the contour is simplified first, as in build_vzfu.py.
+FOREST_SIMPLIFY_M = 3
+MIN_BIOCENTRE_M2 = 3.0e4         # local biocentre: at least 3 ha
+DEFAULT_STREAM_STATE = "miestny biokoridor hydrický – existujúci, čiastočne funkčný"
 
 
-def mem(geom, name, fields):
-    return QgsVectorLayer("%s?crs=EPSG:5514&%s" % (geom, "&".join("field=%s:%s" % f for f in fields)), name, "memory")
+# ------------------------------------------------------------ helpers
+def vm1_union(*codes):
+    """Union of the vm1_raw polygons with the given VM1 class codes."""
+    layer = QgsVectorLayer(GPKG + "|layername=vm1_raw", "x", "ogr")
+    layer.setSubsetString("kod IN (%s)" % ",".join(map(str, codes)))
+    return union_geometries([feature.geometry() for feature in layer.getFeatures()])
 
 
-def addf(l, g, attrs):
-    f = QgsFeature(l.fields()); f.setGeometry(g); f.setAttributes(attrs); l.dataProvider().addFeatures([f])
+def longest_side(geometry):
+    """Length of the longer side of the oriented minimum bounding box (m)."""
+    box = geometry.orientedMinimumBoundingBox()
+    width = box[3]
+    height = box[4]
+    return max(width, height)
 
 
-def cls(*codes):
-    lyr = QgsVectorLayer(GPKG + "|layername=vm1_raw", "x", "ogr"); lyr.setSubsetString("kod IN (%s)" % ",".join(map(str, codes)))
-    return U([f.geometry() for f in lyr.getFeatures()])
+def total_length_km(layer, state):
+    """Sum of dlzka_m of the features with stav == ``state``, in km rounded to 0.01."""
+    length = 0
+    for feature in layer.getFeatures():
+        if feature["stav"] == state:
+            length += feature["dlzka_m"]
+    return round(length / 1000, 2)
 
 
-def longside(g):
-    bb = g.orientedMinimumBoundingBox(); return max(bb[3], bb[4])
+def roman(number):
+    """Integer as a Roman numeral (2 -> II)."""
+    values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    symbols = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+    result = ""
+    for value, symbol in zip(values, symbols):
+        while number >= value:
+            result += symbol
+            number -= value
+    return result
 
 
-ds = gdal.Open(os.path.join(RAST, "dmr_10m.tif")); gt = ds.GetGeoTransform()
-arr = ds.ReadAsArray().astype(float)
-nod = arr < -9000
-arr = np.where(nod, -9999, arr - BPV)
-mdrv = gdal.GetDriverByName("MEM"); odrv = ogr.GetDriverByName("Memory").CreateDataSource("m")
+def polygonize_mask(mask, dmr_ds):
+    """Polygons of the True cells of a boolean mask on the grid of ``dmr_ds``, as one geometry.
+
+    buffer(0) repairs the touching rings that GDAL polygonize produces.
+    """
+    raster = gdal.GetDriverByName("MEM").Create("", dmr_ds.RasterXSize, dmr_ds.RasterYSize, 1, gdal.GDT_Byte)
+    raster.SetGeoTransform(dmr_ds.GetGeoTransform())
+    raster.SetProjection(dmr_ds.GetProjection())
+    raster.GetRasterBand(1).WriteArray(mask.astype(np.uint8))
+
+    vectors = ogr.GetDriverByName("Memory").CreateDataSource("")
+    polygons = vectors.CreateLayer("", raster.GetSpatialRef(), ogr.wkbPolygon)
+    polygons.CreateField(ogr.FieldDefn("v", ogr.OFTInteger))
+    gdal.Polygonize(raster.GetRasterBand(1), None, polygons, 0)
+
+    true_cells = []
+    for polygon in polygons:
+        if polygon.GetField("v") == 1:
+            true_cells.append(QgsGeometry.fromWkt(polygon.GetGeometryRef().ExportToWkt()))
+    return union_geometries(true_cells).buffer(0, 2)
 
 
-def mask_poly(mask, name):
-    m = mdrv.Create("", ds.RasterXSize, ds.RasterYSize, 1, gdal.GDT_Byte)
-    m.SetGeoTransform(gt); m.SetProjection(ds.GetProjection()); m.GetRasterBand(1).WriteArray(mask.astype(np.uint8))
-    ml = odrv.CreateLayer(name, m.GetSpatialRef(), ogr.wkbPolygon); ml.CreateField(ogr.FieldDefn("v", ogr.OFTInteger))
-    gdal.Polygonize(m.GetRasterBand(1), None, ml, 0)
-    return U([QgsGeometry.fromWkt(f.GetGeometryRef().ExportToWkt()) for f in ml if f.GetField("v") == 1]).buffer(0, 2)
+def igr_union(ig_layer, symbols):
+    """Union of the IG rajóny with the given symbols; empty when the territory has no IG map."""
+    if ig_layer is None:
+        return QgsGeometry()
+    rajony = [feature.geometry() for feature in ig_layer.getFeatures() if feature["rajon_symb"] in symbols]
+    return union_geometries(rajony)
 
 
-# ---- el. lines (ZBGIS), proposed road (OSM highway=proposed with the ref from sites/*.yaml, e.g. R6)
-el = U([f.geometry() for f in QgsVectorLayer(ZB + "|layername=el_vedenie", "e", "ogr").getFeatures()]).intersection(obv.buffer(300, 2))
-ell = mem("MultiPolygon", "el_vedenie", [("popis", "string")]); addf(ell, el, ["elektrické vedenie (ZBGIS)"]); save(ell, "el_vedenie")
-NREF = cfg("navrhovana_cesta.ref")
-r6 = U([f.geometry() for f in gpkg_layer("osm_roads").getFeatures() if NREF and f["type"] == "proposed" and (f["ref"] or "").startswith(NREF)])
-r6l = mem("MultiLineString", "r6_navrh", [("nazov", "string"), ("dlzka_v_obvode_m", "double")])
-if not r6.isEmpty():
-    addf(r6l, r6, ["%s (navrhovaná, trasa podľa OSM)" % cfg("navrhovana_cesta.nazov", NREF), r6.intersection(obv).length()])
-save(r6l, "r6_navrh")
-print("proposed road in obvod m", round(r6.intersection(obv).length()) if not r6.isEmpty() else 0, "el ha", round(el.intersection(obv).area() / 1e4, 2))
+# ------------------------------------------------------------ inputs shared by several stages
+def read_dmr_in_bpv():
+    """DMR 10 m: the open dataset (grid for rasterised masks) and heights in m Bpv, NoData -9999.
 
-# ---- PPV: units from sites/*.yaml (ppv: list of rules, applied in order, each takes what the previous ones left):
-#      niva = IG rajóny of floodplains + 15 m along streams, ig_rajony = listed IG rajóny, nad / pod = above / below a height (m Bpv),
-#      ostatne = the rest of the obvod
-ig = gpkg_layer("igr50") if QgsVectorLayer(GPKG + "|layername=igr50", "x", "ogr").isValid() else None
-wl = U([f.geometry() for f in gpkg_layer("osm_water_l").getFeatures() if f.geometry().intersects(obv.buffer(50, 2))])
-def igr(symbols):
-    return U([f.geometry() for f in ig.getFeatures() if f["rajon_symb"] in symbols]) if ig else QgsGeometry()
-PPV, done_ppv, lime = {}, QgsGeometry(), QgsGeometry()
-ppv = mem("MultiPolygon", "ppv", [("kod", "string"), ("jednotka", "string"), ("vymera_ha", "double")])
-RULES = ppv_rules()
-for r in RULES:
-    PPV[r["kod"]] = (r["nazov"], r["farba"])
-    p = r["pravidlo"]
-    if p == "niva": g = U([igr(r.get("ig_rajony", ["Fh", "P"])), wl.buffer(15, 4)])
-    elif p == "ig_rajony": g = igr(r["ig_rajony"])
-    elif p == "nad": g = mask_poly(arr > r["vyska"], "hi")
-    elif p == "pod": g = mask_poly((arr > -9000) & (arr < r["vyska"]), "lo")
-    else: g = obv
-    g = g.intersection(obv) if not g.isEmpty() else g
-    if not done_ppv.isEmpty() and not g.isEmpty(): g = g.difference(done_ppv)
-    if r.get("vapence") or p == "ig_rajony": lime = U([lime, g])
-    r["_g"] = g
-    if not g.isEmpty(): done_ppv = U([done_ppv, g])
-for r in RULES:
-    if not r["_g"].isEmpty(): addf(ppv, r["_g"], [r["kod"], r["nazov"], r["_g"].area() / 1e4])
-save(ppv, "ppv")
-json.dump(PPV, open(os.path.join(ROOT, "data", "ppv_classes.json"), "w", encoding="utf8"), ensure_ascii=False)
-print("PPV", {f["kod"]: round(f["vymera_ha"], 1) for f in ppv.getFeatures()})
-
-# ---- miestne názvy z bodov OSM, overenie podľa ZM SR
-TOPO = [(f["name"], f.geometry().asPoint().x(), f.geometry().asPoint().y()) for f in gpkg_layer("osm_places").getFeatures()
-        if f["type"] in ("locality", "hamlet") and f.geometry().distance(obv) < 300]
-used_names = {}
+    The DMR holds ETRS89 ellipsoidal heights; bpv_offset() converts them to Bpv.
+    """
+    dmr_ds = gdal.Open(os.path.join(RAST, "dmr_10m.tif"))
+    heights = dmr_ds.ReadAsArray().astype(float)
+    no_data = heights < -9000
+    bpv_heights = np.where(no_data, -9999, heights - bpv_offset())
+    return dmr_ds, bpv_heights
 
 
-def toponym(g):
-    c = g.pointOnSurface().asPoint()
-    nm = min(TOPO, key=lambda t: (t[1] - c.x()) ** 2 + (t[2] - c.y()) ** 2)[0]
-    used_names[nm] = used_names.get(nm, 0) + 1
-    return nm if used_names[nm] == 1 else "%s %s" % (nm, "I" * used_names[nm])
+def optional_igr_layer():
+    """IG rajóny 1 : 50 000 (igr50), or None when the GeoPackage has none for this territory."""
+    if QgsVectorLayer(GPKG + "|layername=igr50", "x", "ogr").isValid():
+        return gpkg_layer("igr50")
+    return None
 
 
-# names of MBc: OSM locality points by default; names checked on ZM SR 1 : 10 000 go to sites/*.yaml (muses.mbc_nazvy)
-NAME_ZMSR = cfg("muses.mbc_nazvy") or {}
-bc = mem("MultiPolygon", "biocentra", [("kod", "string"), ("nazov", "string"), ("stav", "string"), ("vymera_ha", "double"), ("popis", "string")])
-bk = mem("MultiPolygon", "biokoridory", [("kod", "string"), ("nazov", "string"), ("stav", "string"), ("dlzka_m", "double"), ("sirka_m", "double"), ("vymera_ha", "double")])
-ip = mem("MultiPolygon", "interakcne", [("kod", "string"), ("typ", "string"), ("stav", "string"), ("vymera_ha", "double"), ("dlzka_m", "double")])
-op = mem("MultiPolygon", "opatrenia", [("kod", "string"), ("typ", "string"), ("vymera_ha", "double"), ("vymera_bloku_ha", "double")])
+def streams_near(obvod):
+    """Union of the OSM water lines within 50 m of the obvod."""
+    near_obvod = obvod.buffer(50, 2)
+    lines = [feature.geometry() for feature in gpkg_layer("osm_water_l").getFeatures()
+             if feature.geometry().intersects(near_obvod)]
+    return union_geometries(lines)
 
-# ---- forests / NDV: the largest massif may be a RÚSES element (muses.lesny_komplex: kod, nazov, stav); other patches = MBc
-nat = cls(5, 6).buffer(12, 4).buffer(-12, 4).intersection(obv)
-cl = sorted([p for p in parts(nat) if p.area() > 1.0e4], key=lambda p: -p.area())
-LK = cfg("muses.lesny_komplex")
-# Predbežné regionálne označenie veľkého lesného komplexu; kód a vymedzenie vyžadujú overenie v RÚSES.
-if not LK and cl and cl[0].area() > cfg("muses.lesny_komplex_od_ha", 100) * 1e4:
-    LK = {"kod": "RBk L", "nazov": "lesný komplex (prvok RÚSES – kód a vymedzenie overiť)",
-          "stav": "regionálny prvok ÚSES (%s) – existujúci, funkčný; vymedzený orientačne celým lesným komplexom v obvode" % RUSES}
-if LK and cl:
-    big = cl[0]; cl = cl[1:]
-    addf(bk, big, [LK["kod"], LK["nazov"], LK.get("stav", "regionálny biokoridor terestrický (%s) – existujúci, funkčný; trasa v obvode orientačná" % RUSES),
-                   longside(big), None, big.area() / 1e4])
-grow_on = cls(1, 2, 3, 18).intersection(obv)
-for i, p in enumerate(cl, 1):
-    lime_share = p.intersection(lime).area() / p.area()
-    g = p
-    if p.area() < 3e4:      # minimum size 3 ha: widen on adjacent open land (arable, TTP, gardens, other)
-        r = 5
-        while g.area() < 3e4 and r <= 80:
-            g = p.combine(p.buffer(r, 4).intersection(grow_on)); r += 5
-        st = "existujúce – čiastočne funkčné, navrhované rozšírenie na 3 ha"
-    else:
-        st = "existujúce – funkčné"
-    nm0 = toponym(p) if TOPO else "lokalita %d" % i
-    addf(bc, g, ["MBc %d" % i, NAME_ZMSR.get("MBc %d" % i, nm0), st, g.area() / 1e4,
-                 "lesík a NDV na vápencovom bradle" if lime_share > 0.4 else "lesík a NDV (dub, hrab, buk), lesné lemy"])
-print("biocentres", [(f["kod"], f["nazov"], round(f["vymera_ha"], 1)) for f in bc.getFeatures()])
 
-# ---- streams: hydric biocorridors from sites/*.yaml (muses.toky: nazov, kod, stav, pol_sirka); by default every named stream
-#      with >= 500 m in the obvod becomes a MBk; unnamed streams >= 800 m are proposed MBk
-osm_w = gpkg_layer("osm_water_l")
-if cfg("muses.toky") is not None:
-    corr = [(t["nazov"], t["kod"], t.get("stav", "miestny biokoridor hydrický – existujúci, čiastočne funkčný"), t.get("pol_sirka", 15))
-            for t in cfg("muses.toky")]
-else:
-    Ln = {}
-    for f in osm_w.getFeatures():
-        if f["name"] and f["type"] in ("river", "stream", "canal") and f.geometry().intersects(obv):
-            Ln[f["name"]] = Ln.get(f["name"], 0) + f.geometry().intersection(obv).length()
-    corr = [(nm, "MBk %d" % i, "miestny biokoridor hydrický – existujúci, čiastočne funkčný", 15)
-            for i, nm in enumerate([k for k, v in sorted(Ln.items(), key=lambda x: -x[1]) if v >= 500], 1)]
-for nm, kod, stav, half in corr:
-    L = U([f.geometry() for f in osm_w.getFeatures() if f["name"] == nm]).intersection(obv.buffer(20, 4))
-    if L.isEmpty(): continue
-    poly = L.buffer(half, 4).intersection(obv)
-    addf(bk, poly, [kod, nm, stav, L.intersection(obv).length(), 2 * half, poly.area() / 1e4])
-used = U([f.geometry() for f in bk.getFeatures()])
-un = U([f.geometry() for f in osm_w.getFeatures() if not f["name"] and f["type"] in ("stream", "ditch", "drain")]).intersection(obv).mergeLines()
-n = 1 + sum(1 for c in corr if c[1].startswith("MBk"))
-for p in sorted(parts(un), key=lambda p: -p.length()):
-    if p.length() < 800: continue
-    poly = p.buffer(10, 4).intersection(obv).difference(used)
-    if poly.area() < 0.5 * p.buffer(10, 4).area(): continue
-    addf(bk, poly, ["MBk %d" % n, "bezmenný prítok – " + (toponym(p) if TOPO else "MBk %d" % n), "miestny biokoridor hydrický – navrhovaný (doplnenie brehových porastov)",
-                    p.length(), 20, poly.area() / 1e4]); n += 1
-print("biocorridors", [(f["kod"], round(f["dlzka_m"] or 0), round(f["vymera_ha"], 1)) for f in bk.getFeatures()])
-save(bc, "biocentra"); save(bk, "biokoridory")
+@dataclass
+class Locality:
+    name: object             # str, or NULL for an unnamed OSM point
+    x: float
+    y: float
+    geometry: QgsGeometry
 
-# ---- interaction elements
-nodes = U([f.geometry() for f in bc.getFeatures()] + [f.geometry() for f in bk.getFeatures()])
-ex = cls(7).buffer(25, 2).buffer(-25, 2).intersection(obv)
-k = 1
-for p in sorted(parts(ex), key=lambda p: -p.area()):
-    ln = longside(p)
-    if ln < 100: continue
-    addf(ip, p, ["IP %d" % k, "líniová NDV (stromoradie, medza s drevinami)", "existujúci", p.area() / 1e4, ln]); k += 1
-n_ex = k - 1
-# contour strips on arable land on slopes > 7° (trávnaté pásy s drevinami, š. 10 m), every 15 m of height
-arable = cls(1).intersection(obv)
-sarr = gdal.Open(os.path.join(RAST, "sklon_deg.tif")).ReadAsArray()
-steep = mask_poly(sarr > 7, "st").buffer(10, 2).buffer(-10, 2)
-ar_st = U([p for p in parts(arable.intersection(steep)) if p.area() > 2e4])
-print("arable on slopes > 7 deg (ha)", round(ar_st.area() / 1e4, 1), "of", round(arable.area() / 1e4, 1))
-bpv_t = os.path.join(RAST, "dmr_bpv_10m_design.tif")
-o = gdal.GetDriverByName("GTiff").Create(bpv_t, ds.RasterXSize, ds.RasterYSize, 1, gdal.GDT_Float32)
-o.SetGeoTransform(gt); o.SetProjection(ds.GetProjection()); o.GetRasterBand(1).WriteArray(arr); o.GetRasterBand(1).SetNoDataValue(-9999); o = None
-cont = QgsVectorLayer(processing.run("gdal:contour", {"INPUT": bpv_t, "BAND": 1, "INTERVAL": 15, "FIELD_NAME": "ELEV",
-                                                      "OUTPUT": "TEMPORARY_OUTPUT"})["OUTPUT"], "c", "ogr")
-osi = mem("MultiLineString", "ip_osi", [("kod", "string"), ("stav", "string"), ("dlzka_m", "double")])
-inner = ar_st.buffer(-5, 2); n_c = 0
-for f in cont.getFeatures():
-    L = f.geometry().simplify(5).intersection(inner).difference(nodes.buffer(5, 2))
-    for p in parts(L):
-        if p.type() != QgsWkbTypes.LineGeometry or p.length() < 150: continue
-        poly = p.buffer(5, 2).intersection(obv)
-        addf(ip, poly, ["IP %d" % k, "líniový – navrhovaný protierózny pás po vrstevnici (trávnatý pás s drevinami, š. 10 m)",
-                        "navrhovaný", poly.area() / 1e4, p.length()])
-        addf(osi, p, ["IP %d" % k, "navrhovaný", p.length()]); k += 1; n_c += 1
-# alleys along field roads in open land (š. 6 m)
-tr = U([f.geometry() for f in gpkg_layer("osm_roads").getFeatures() if f["type"] in ("track", "unclassified")]).intersection(obv).mergeLines()
-open_land = cls(1, 2, 3).intersection(obv).buffer(5, 2)
-n_al = 0
-for p in parts(tr):
-    if p.length() < 300 or p.intersection(open_land).length() < 0.7 * p.length(): continue
-    poly = p.buffer(3, 2).intersection(obv).difference(nodes)
-    if poly.area() < 1000: continue
-    addf(ip, poly, ["IP %d" % k, "líniový – navrhovaná aleja pozdĺž poľnej cesty (ovocné a pôvodné dreviny, š. 6 m)", "navrhovaná aleja",
-                    poly.area() / 1e4, p.length()])
-    addf(osi, p, ["IP %d" % k, "navrhovaná aleja", p.length()]); k += 1; n_al += 1
-save(osi, "ip_osi"); save(ip, "interakcne")
-print("IP existing", n_ex, "contour strips", n_c, "km", round(sum(f["dlzka_m"] for f in osi.getFeatures() if f["stav"] == "navrhovaný") / 1000, 2),
-      "alleys", n_al, "km", round(sum(f["dlzka_m"] for f in osi.getFeatures() if f["stav"] == "navrhovaná aleja") / 1000, 2))
 
-# ---- measures
-wlo = wl.intersection(obv)
-strip = U([p for p in parts(wlo.buffer(13, 4).difference(wlo.buffer(3, 4)).intersection(arable).difference(nodes)) if p.area() > 300])
-if not strip.isEmpty():
-    addf(op, strip, ["OP 1", "ochranný trávnatý pás pozdĺž vodných tokov na ornej pôde (š. 10 m)", strip.area() / 1e4, None])
-dv = U([cls(12)] + [f.geometry() for f in gpkg_layer("osm_landuse").getFeatures() if f["type"] in ("industrial", "farmyard") and f.geometry().distance(obv) < 5])
-if not dv.isEmpty():
-    iz = dv.buffer(15, 4).difference(dv.buffer(1, 2)).intersection(obv).difference(nodes)
-    if not iz.isEmpty(): addf(op, iz, ["OP 2", "izolačná zeleň okolo hospodárskeho dvora / areálu", iz.area() / 1e4, None])
-r6z = r6.buffer(40, 4).difference(r6.buffer(20, 4)).intersection(obv).difference(nodes).difference(cls(11, 15, 16)) if not r6.isEmpty() else QgsGeometry()
-if not r6z.isEmpty():
-    addf(op, r6z, ["OP 3", "izolačná a sprievodná zeleň pozdĺž navrhovanej %s (pás š. 20 m za cestným telesom)" % NREF, r6z.area() / 1e4, None])
-zos = U([f.geometry() for f in gpkg_layer("geologia50").getFeatures() if f["in_tl"] == "z"]).intersection(obv)
-if not zos.isEmpty():
-    addf(op, zos, ["OP 4", "zosuvné územia – ponechať TTP a les, nerozorávať, zachytiť povrchový odtok", zos.area() / 1e4, None])
-if not ar_st.isEmpty():
-    ipw = U([f.geometry() for f in ip.getFeatures() if f["stav"] == "navrhovaný"])
-    addf(op, ar_st, ["OP 5", "protierózna organizácia ornej pôdy na svahoch > 7° (pásové striedanie plodín, vrstevnicové obrábanie)",
-                     ar_st.intersection(ipw).area() / 1e4, ar_st.area() / 1e4])
-st12 = U([p for p in parts(U([f.geometry() for f in gpkg_layer("bpej").getFeatures() if f["BPEJ"][4] in "6789"]).intersection(arable)) if p.area() > 1000])
-if not st12.isEmpty():
-    addf(op, st12, ["OP 6", "zatrávnenie ornej pôdy na svahoch > 12° (5. číslica BPEJ 6 – 9)", st12.area() / 1e4, None])
-save(op, "opatrenia")
-print("OP", [(f["kod"], round(f["vymera_ha"], 2)) for f in op.getFeatures()])
+def make_toponym_namer(obvod):
+    """Function ``toponym(geometry, fallback)`` naming an element after the nearest OSM locality.
 
-with open(os.path.join(TAB, "bilancia_prvkov_MUSES.csv"), "w", newline="", encoding="utf-8-sig") as fh:
-    w = csv.writer(fh, delimiter=";")
-    w.writerow(["kód", "prvok / typ", "stav", "dĺžka (m)", "výmera prvku / opatrenia (ha)", "výmera bloku (ha)"])
-    for f in bc.getFeatures(): w.writerow([f["kod"], "biocentrum – " + f["nazov"], f["stav"], "", round(f["vymera_ha"], 2), ""])
-    for f in bk.getFeatures(): w.writerow([f["kod"], "biokoridor – " + f["nazov"], f["stav"], round(f["dlzka_m"] or 0), round(f["vymera_ha"], 2), ""])
-    for f in ip.getFeatures(): w.writerow([f["kod"], f["typ"], f["stav"], round(f["dlzka_m"]), round(f["vymera_ha"], 3), ""])
-    for f in op.getFeatures(): w.writerow([f["kod"], f["typ"], "navrhované", "", round(f["vymera_ha"], 2),
-                                           round(f["vymera_bloku_ha"], 2) if f["vymera_bloku_ha"] else ""])
-print("table written")
+    Localities: OSM places of type locality / hamlet within 300 m of the obvod (names to be checked on
+    ZM SR 1 : 10 000). A repeated name gets a Roman numeral (Letohrádky, Letohrádky II, ...). The counter is
+    shared by every call, so the order of the calls decides the numbering. ``fallback`` is returned when the
+    territory has no localities at all.
+    """
+    localities = []
+    for place in gpkg_layer("osm_places").getFeatures():
+        if place["type"] in ("locality", "hamlet") and place.geometry().distance(obvod) < 300:
+            point = place.geometry().asPoint()
+            localities.append(Locality(place["name"], point.x(), point.y(), place.geometry()))
+    times_used = {}
+
+    def squared_distance(locality, centre):
+        return (locality.x - centre.x()) ** 2 + (locality.y - centre.y()) ** 2
+
+    def toponym(geometry, fallback):
+        if not localities:
+            return fallback
+        centre = geometry.pointOnSurface().asPoint()
+        nearest = min(localities, key=lambda locality: squared_distance(locality, centre))
+        # a locality > 500 m from the obvod is probably outside Slovakia; with the 300 m filter above this
+        # cannot happen, the check is kept from the original rule
+        if nearest.geometry.distance(obvod) > 500 or not nearest.name:
+            return "neznámy názov"
+        times_used[nearest.name] = times_used.get(nearest.name, 0) + 1
+        if times_used[nearest.name] == 1:
+            return nearest.name
+        return "%s %s" % (nearest.name, roman(times_used[nearest.name]))
+
+    return toponym
+
+
+# ------------------------------------------------------------ stage 1: power lines and proposed road
+def build_power_line_layer(obvod):
+    """Layer el_vedenie: ZBGIS power line polygons within 300 m of the obvod (not cut at its edge)."""
+    source = QgsVectorLayer(ZBGIS_GPKG + "|layername=el_vedenie", "e", "ogr")
+    power_lines = union_geometries([feature.geometry() for feature in source.getFeatures()])
+    power_lines = power_lines.intersection(obvod.buffer(300, 2))
+
+    layer = memory_layer("MultiPolygon", "el_vedenie", [("popis", "string")])
+    add_feature(layer, power_lines, ["elektrické vedenie (ZBGIS)"])
+    save(layer, "el_vedenie")
+    return power_lines
+
+
+def proposed_road_geometry(proposed_ref):
+    """OSM roads highway=proposed whose ref starts with ``proposed_ref`` (e.g. R6); empty without a ref."""
+    if not proposed_ref:
+        return QgsGeometry()
+    roads = []
+    for road in gpkg_layer("osm_roads").getFeatures():
+        if road["type"] != "proposed":
+            continue
+        if (road["ref"] or "").startswith(proposed_ref):
+            roads.append(road.geometry())
+    return union_geometries(roads)
+
+
+def build_proposed_road_layer(obvod, proposed_ref):
+    """Layer r6_navrh (empty when there is no proposed road); returns the road geometry."""
+    road = proposed_road_geometry(proposed_ref)
+    layer = memory_layer("MultiLineString", "r6_navrh", [("nazov", "string"), ("dlzka_v_obvode_m", "double")])
+    if not road.isEmpty():
+        name = cfg("navrhovana_cesta.nazov", proposed_ref)
+        add_feature(layer, road, ["%s (navrhovaná, trasa podľa OSM)" % name, road.intersection(obvod).length()])
+    save(layer, "r6_navrh")
+    return road
+
+
+def build_power_line_and_road_layers(obvod, proposed_ref):
+    """Layers el_vedenie and r6_navrh; returns the proposed road geometry (used by measure OP 3)."""
+    power_lines = build_power_line_layer(obvod)
+    road = build_proposed_road_layer(obvod, proposed_ref)
+    road_in_obvod_m = round(road.intersection(obvod).length()) if not road.isEmpty() else 0
+    power_lines_ha = round(power_lines.intersection(obvod).area() / 1e4, 2)
+    print("proposed road in obvod m", road_in_obvod_m, "el ha", power_lines_ha)
+    return road
+
+
+# ------------------------------------------------------------ stage 2: PPV units
+def ppv_rule_area(rule, obvod, ig_layer, stream_lines, bpv_array, dmr_ds):
+    """Area a PPV rule asks for, before the areas of the earlier rules are removed.
+
+    niva: IG floodplain rajóny (default Fh, P) and 15 m along streams; ig_rajony: the listed IG rajóny;
+    nad / pod: above / below rule["vyska"] m Bpv; any other rule: the whole obvod.
+    """
+    kind = rule["pravidlo"]
+    if kind == "niva":
+        floodplain = igr_union(ig_layer, rule.get("ig_rajony", ["Fh", "P"]))
+        return union_geometries([floodplain, stream_lines.buffer(15, 4)])
+    if kind == "ig_rajony":
+        return igr_union(ig_layer, rule["ig_rajony"])
+    if kind == "nad":
+        return polygonize_mask(bpv_array > rule["vyska"], dmr_ds)
+    if kind == "pod":
+        has_height = bpv_array > -9000
+        return polygonize_mask(has_height & (bpv_array < rule["vyska"]), dmr_ds)
+    return obvod
+
+
+def build_ppv_layer(obvod, ig_layer, stream_lines, bpv_array, dmr_ds):
+    """Layer ppv and data/ppv_classes.json; returns the limestone area (used for biocentre descriptions).
+
+    The rules (sites/*.yaml, ppv) are applied in order; each takes only what the earlier ones left.
+    Limestone: units of rules with vapence: true and all ig_rajony units.
+    """
+    rules = ppv_rules()
+    taken = QgsGeometry()            # area already assigned to earlier rules
+    limestone = QgsGeometry()
+    unit_areas = []                  # (rule, area) in rule order
+    for rule in rules:
+        area = ppv_rule_area(rule, obvod, ig_layer, stream_lines, bpv_array, dmr_ds)
+        if not area.isEmpty():
+            area = area.intersection(obvod)
+        if not taken.isEmpty() and not area.isEmpty():
+            area = area.difference(taken)
+        if rule.get("vapence") or rule["pravidlo"] == "ig_rajony":
+            limestone = union_geometries([limestone, area])
+        unit_areas.append((rule, area))
+        if not area.isEmpty():
+            taken = union_geometries([taken, area])
+
+    layer = memory_layer("MultiPolygon", "ppv", [("kod", "string"), ("jednotka", "string"), ("vymera_ha", "double")])
+    for rule, area in unit_areas:
+        if not area.isEmpty():
+            add_feature(layer, area, [rule["kod"], rule["nazov"], area.area() / 1e4])
+    save(layer, "ppv")
+
+    ppv_classes = {}
+    for rule in rules:
+        ppv_classes[rule["kod"]] = (rule["nazov"], rule["farba"])
+    with open(os.path.join(ROOT, "data", "ppv_classes.json"), "w", encoding="utf8") as file:
+        json.dump(ppv_classes, file, ensure_ascii=False)
+    print("PPV", {feature["kod"]: round(feature["vymera_ha"], 1) for feature in layer.getFeatures()})
+    return limestone
+
+
+# ------------------------------------------------------------ stage 3: forest – biocentres and the forest complex
+def forest_patches(obvod):
+    """Forest and NDV patches (VM1 5, 6) larger than 1 ha, largest first.
+
+    The forest is closed by +12 / −12 m: patches less than 24 m apart become one element.
+    The contour is simplified first (see FOREST_SIMPLIFY_M, ARC-012).
+    """
+    forest = vm1_union(5, 6).simplify(FOREST_SIMPLIFY_M).buffer(0, 2)
+    closed = forest.buffer(12, 4).buffer(-12, 4).intersection(obvod)
+    if closed.isEmpty() and not forest.isEmpty():
+        raise RuntimeError("forest closing returned an empty geometry for a non-empty VM1 5/6 input")
+    patches = [patch for patch in geometry_parts(closed) if patch.area() > 1.0e4]
+    patches.sort(key=lambda patch: -patch.area())
+    return patches
+
+
+def forest_complex_settings(largest_patch, ruses_abbr):
+    """kod, nazov, stav of the regional forest complex, or None when there is none.
+
+    From sites/*.yaml (muses.lesny_komplex); otherwise a provisional RÚSES element when the largest patch is
+    larger than muses.lesny_komplex_od_ha (default 100 ha) – its code and extent need checking in RÚSES.
+    """
+    settings = cfg("muses.lesny_komplex")
+    if settings:
+        return settings
+    if largest_patch is None:
+        return None
+    if largest_patch.area() <= cfg("muses.lesny_komplex_od_ha", 100) * 1e4:
+        return None
+    return {
+        "kod": "RBk L",
+        "nazov": "lesný komplex (prvok RÚSES – kód a vymedzenie overiť)",
+        "stav": "regionálny prvok ÚSES (%s) – existujúci, funkčný; vymedzený orientačne celým lesným komplexom"
+                " v obvode" % ruses_abbr,
+    }
+
+
+def add_forest_complex(biocorridors, patch, settings, ruses_abbr):
+    """The forest complex as a terrestrial biocorridor; its length is the long side of the patch."""
+    default_state = ("regionálny biokoridor terestrický (%s) – existujúci, funkčný; trasa v obvode orientačná"
+                     % ruses_abbr)
+    state = settings.get("stav", default_state)
+    add_feature(biocorridors, patch, [settings["kod"], settings["nazov"], state,
+                                      longest_side(patch), None, patch.area() / 1e4])
+
+
+def widen_to_minimum_size(patch, open_land):
+    """Patch widened on adjacent open land in 5 m steps (at most 80 m) until it has 3 ha."""
+    widened = patch
+    distance = 5
+    while widened.area() < MIN_BIOCENTRE_M2 and distance <= 80:
+        widened = patch.combine(patch.buffer(distance, 4).intersection(open_land))
+        distance += 5
+    return widened
+
+
+def biocentre_description(patch, limestone):
+    """Text of the popis field: limestone crag when more than 40 % of the patch lies on limestone."""
+    # TODO (FIX-3.8): generate description from PPV rules (dreviny) instead of hardcoded text
+    limestone_share = patch.intersection(limestone).area() / patch.area()
+    if limestone_share > 0.4:
+        return "lesík a NDV na vápencovom bradle"
+    return "lesík a NDV (dub, hrab, buk), lesné lemy"
+
+
+def add_biocentres(biocentres, patches, obvod, limestone, toponym):
+    """Local biocentres MBc 1, 2, ... from the forest patches; patches < 3 ha are widened on open land.
+
+    Names: sites/*.yaml (muses.mbc_nazvy, checked on ZM SR 1 : 10 000), otherwise the nearest OSM locality.
+    """
+    open_land = vm1_union(1, 2, 3, 18).intersection(obvod)      # arable, TTP, gardens, other
+    name_overrides = cfg("muses.mbc_nazvy") or {}
+    for number, patch in enumerate(patches, 1):
+        code = "MBc %d" % number
+        if patch.area() < MIN_BIOCENTRE_M2:
+            geometry = widen_to_minimum_size(patch, open_land)
+            state = "existujúce – čiastočne funkčné, navrhované rozšírenie na 3 ha"
+        else:
+            geometry = patch
+            state = "existujúce – funkčné"
+        # toponym() runs even for an overridden name: it advances the counter of repeated names
+        osm_name = toponym(patch, "lokalita %d" % number)
+        name = name_overrides.get(code, osm_name)
+        add_feature(biocentres, geometry, [code, name, state, geometry.area() / 1e4,
+                                           biocentre_description(patch, limestone)])
+
+
+# ------------------------------------------------------------ stage 4: streams – hydric biocorridors
+@dataclass
+class StreamCorridor:
+    name: str
+    code: str
+    state: str
+    half_width: float        # m on each side of the stream axis
+
+
+def named_stream_lengths(obvod, osm_water):
+    """Length in the obvod (m) of every named river, stream and canal, in OSM feature order."""
+    lengths = {}
+    for line in osm_water.getFeatures():
+        if not line["name"] or line["type"] not in ("river", "stream", "canal"):
+            continue
+        if not line.geometry().intersects(obvod):
+            continue
+        lengths[line["name"]] = lengths.get(line["name"], 0) + line.geometry().intersection(obvod).length()
+    return lengths
+
+
+def named_stream_corridors(obvod, osm_water):
+    """Hydric biocorridors along named streams.
+
+    From sites/*.yaml (muses.toky: nazov, kod, stav, pol_sirka); by default every named stream with at least
+    500 m in the obvod, longest first, coded MBk 1, 2, ..., 30 m wide.
+    """
+    configured = cfg("muses.toky")
+    if configured is not None:
+        corridors = []
+        for stream in configured:
+            corridors.append(StreamCorridor(stream["nazov"], stream["kod"], stream.get("stav", DEFAULT_STREAM_STATE),
+                                            stream.get("pol_sirka", 15)))
+        return corridors
+
+    lengths = named_stream_lengths(obvod, osm_water)
+    longest_first = sorted(lengths.items(), key=lambda item: -item[1])
+    corridors = []
+    for name, length in longest_first:
+        if length >= 500:
+            corridors.append(StreamCorridor(name, "MBk %d" % (len(corridors) + 1), DEFAULT_STREAM_STATE, 15))
+    return corridors
+
+
+def add_named_stream_corridors(biocorridors, corridors, obvod, osm_water):
+    """Buffer of each named stream (axis within 20 m of the obvod) by its half width, cut to the obvod."""
+    near_obvod = obvod.buffer(20, 4)
+    for corridor in corridors:
+        lines = [feature.geometry() for feature in osm_water.getFeatures() if feature["name"] == corridor.name]
+        axis = union_geometries(lines).intersection(near_obvod)
+        if axis.isEmpty():
+            continue
+        polygon = axis.buffer(corridor.half_width, 4).intersection(obvod)
+        add_feature(biocorridors, polygon, [corridor.code, corridor.name, corridor.state,
+                                            axis.intersection(obvod).length(), 2 * corridor.half_width,
+                                            polygon.area() / 1e4])
+
+
+def add_unnamed_stream_corridors(biocorridors, first_number, obvod, osm_water, toponym):
+    """Proposed MBk, 20 m wide, along unnamed streams, ditches and drains of at least 800 m, longest first.
+
+    A stream is skipped when less than half of its strip remains outside the corridors already designed.
+    """
+    designed = union_geometries([feature.geometry() for feature in biocorridors.getFeatures()])
+    lines = []
+    for line in osm_water.getFeatures():
+        if not line["name"] and line["type"] in ("stream", "ditch", "drain"):
+            lines.append(line.geometry())
+    unnamed_streams = union_geometries(lines).intersection(obvod).mergeLines()
+
+    number = first_number
+    for stream in sorted(geometry_parts(unnamed_streams), key=lambda part: -part.length()):
+        if stream.length() < 800:
+            continue
+        strip = stream.buffer(10, 4)
+        polygon = strip.intersection(obvod).difference(designed)
+        if polygon.area() < 0.5 * strip.area():
+            continue
+        code = "MBk %d" % number
+        name = "bezmenný prítok – " + toponym(stream, code)
+        add_feature(biocorridors, polygon, [code, name,
+                                            "miestny biokoridor hydrický – navrhovaný (doplnenie brehových porastov)",
+                                            stream.length(), 20, polygon.area() / 1e4])
+        number += 1
+
+
+def build_biocentres_and_biocorridors(obvod, limestone, toponym, ruses_abbr):
+    """Layers biocentra and biokoridory.
+
+    The largest forest patch may be the regional forest complex (stored as a biocorridor); the other
+    patches become local biocentres. Biocorridors follow named streams and long unnamed ones.
+    """
+    biocentres = memory_layer("MultiPolygon", "biocentra", [
+        ("kod", "string"), ("nazov", "string"), ("stav", "string"), ("vymera_ha", "double"), ("popis", "string")])
+    biocorridors = memory_layer("MultiPolygon", "biokoridory", [
+        ("kod", "string"), ("nazov", "string"), ("stav", "string"),
+        ("dlzka_m", "double"), ("sirka_m", "double"), ("vymera_ha", "double")])
+
+    patches = forest_patches(obvod)
+    largest_patch = patches[0] if patches else None
+    complex_settings = forest_complex_settings(largest_patch, ruses_abbr)
+    if complex_settings and patches:
+        add_forest_complex(biocorridors, patches[0], complex_settings, ruses_abbr)
+        patches = patches[1:]
+    add_biocentres(biocentres, patches, obvod, limestone, toponym)
+    print("biocentres", [(f["kod"], f["nazov"], round(f["vymera_ha"], 1)) for f in biocentres.getFeatures()])
+
+    osm_water = gpkg_layer("osm_water_l")
+    corridors = named_stream_corridors(obvod, osm_water)
+    add_named_stream_corridors(biocorridors, corridors, obvod, osm_water)
+    numbered = [corridor for corridor in corridors if corridor.code.startswith("MBk")]
+    add_unnamed_stream_corridors(biocorridors, len(numbered) + 1, obvod, osm_water, toponym)
+    print("biocorridors", [(f["kod"], round(f["dlzka_m"] or 0), round(f["vymera_ha"], 1))
+                           for f in biocorridors.getFeatures()])
+
+    save(biocentres, "biocentra")
+    save(biocorridors, "biokoridory")
+    return biocentres, biocorridors
+
+
+# ------------------------------------------------------------ stage 5: interaction elements (IP)
+def add_existing_hedgerows(ip, obvod, number):
+    """Existing linear NDV (VM1 7: tree rows, hedgerows with trees) with a long side of at least 100 m.
+
+    Largest first; returns the next free IP number.
+    """
+    linear_ndv = vm1_union(7).buffer(25, 2).buffer(-25, 2).intersection(obvod)
+    for part in sorted(geometry_parts(linear_ndv), key=lambda part: -part.area()):
+        length = longest_side(part)
+        if length < 100:
+            continue
+        add_feature(ip, part, ["IP %d" % number, "líniová NDV (stromoradie, medza s drevinami)", "existujúci",
+                               part.area() / 1e4, length])
+        number += 1
+    return number
+
+
+def arable_on_slopes(arable, dmr_ds):
+    """Arable land on slopes > 7° in blocks larger than 2 ha (slope mask closed by 10 m)."""
+    slopes = gdal.Open(os.path.join(RAST, "sklon_deg.tif")).ReadAsArray()
+    steep = polygonize_mask(slopes > 7, dmr_ds).buffer(10, 2).buffer(-10, 2)
+    blocks = [block for block in geometry_parts(arable.intersection(steep)) if block.area() > 2e4]
+    return union_geometries(blocks)
+
+
+def write_bpv_raster(path, bpv_array, dmr_ds):
+    """GeoTIFF of the heights in Bpv on the grid of ``dmr_ds``, NoData -9999."""
+    raster = gdal.GetDriverByName("GTiff").Create(path, dmr_ds.RasterXSize, dmr_ds.RasterYSize, 1, gdal.GDT_Float32)
+    raster.SetGeoTransform(dmr_ds.GetGeoTransform())
+    raster.SetProjection(dmr_ds.GetProjection())
+    raster.GetRasterBand(1).WriteArray(bpv_array)
+    raster.GetRasterBand(1).SetNoDataValue(-9999)
+    raster = None    # closes and flushes the file before gdal:contour reads it
+
+
+def contour_lines(bpv_path):
+    """Contour lines every 15 m of height (temporary layer)."""
+    result = processing.run("gdal:contour", {"INPUT": bpv_path, "BAND": 1, "INTERVAL": 15,
+                                             "FIELD_NAME": "ELEV", "OUTPUT": "TEMPORARY_OUTPUT"})
+    return QgsVectorLayer(result["OUTPUT"], "c", "ogr")
+
+
+def add_contour_strips(ip, axes, contours, arable_steep, obvod, muses_elements, number):
+    """Proposed anti-erosion strips along contours (grass with trees, 10 m) on arable slopes > 7°.
+
+    Contour pieces of at least 150 m, 5 m inside the arable blocks and 5 m away from MÚSES elements.
+    Returns the next free IP number.
+    """
+    inside_blocks = arable_steep.buffer(-5, 2)
+    near_elements = muses_elements.buffer(5, 2)
+    for contour in contours.getFeatures():
+        line = contour.geometry().simplify(5).intersection(inside_blocks).difference(near_elements)
+        for part in geometry_parts(line):
+            if part.type() != QgsWkbTypes.LineGeometry or part.length() < 150:
+                continue
+            strip = part.buffer(5, 2).intersection(obvod)
+            add_feature(ip, strip, ["IP %d" % number,
+                                    "líniový – navrhovaný protierózny pás po vrstevnici (trávnatý pás s drevinami, š. 10 m)",
+                                    "navrhovaný", strip.area() / 1e4, part.length()])
+            add_feature(axes, part, ["IP %d" % number, "navrhovaný", part.length()])
+            number += 1
+    return number
+
+
+def add_field_road_alleys(ip, axes, obvod, muses_elements, number):
+    """Proposed alleys (6 m) along field roads of at least 300 m lying mostly (70 %) in open land.
+
+    Alleys smaller than 1000 m² after removing MÚSES elements are skipped. Returns the next free IP number.
+    """
+    road_lines = [road.geometry() for road in gpkg_layer("osm_roads").getFeatures()
+                  if road["type"] in ("track", "unclassified")]
+    field_roads = union_geometries(road_lines).intersection(obvod).mergeLines()
+    open_land = vm1_union(1, 2, 3).intersection(obvod).buffer(5, 2)
+    for road in geometry_parts(field_roads):
+        if road.length() < 300:
+            continue
+        if road.intersection(open_land).length() < 0.7 * road.length():
+            continue
+        alley = road.buffer(3, 2).intersection(obvod).difference(muses_elements)
+        if alley.area() < 1000:
+            continue
+        add_feature(ip, alley, ["IP %d" % number,
+                                "líniový – navrhovaná aleja pozdĺž poľnej cesty (ovocné a pôvodné dreviny, š. 6 m)",
+                                "navrhovaná aleja", alley.area() / 1e4, road.length()])
+        add_feature(axes, road, ["IP %d" % number, "navrhovaná aleja", road.length()])
+        number += 1
+    return number
+
+
+def build_interaction_elements(obvod, muses_elements, bpv_array, dmr_ds):
+    """Layers interakcne and ip_osi: existing hedgerows, contour strips and alleys, numbered IP 1, 2, ...
+
+    ``muses_elements``: union of biocentres and biocorridors; new elements are not placed on them.
+    Returns (ip layer, arable land in the obvod, its part on slopes > 7°); the measures use both.
+    """
+    ip = memory_layer("MultiPolygon", "interakcne", [
+        ("kod", "string"), ("typ", "string"), ("stav", "string"), ("vymera_ha", "double"), ("dlzka_m", "double")])
+    axes = memory_layer("MultiLineString", "ip_osi", [("kod", "string"), ("stav", "string"), ("dlzka_m", "double")])
+
+    after_hedgerows = add_existing_hedgerows(ip, obvod, 1)
+
+    arable = vm1_union(1).intersection(obvod)
+    arable_steep = arable_on_slopes(arable, dmr_ds)
+    print("arable on slopes > 7 deg (ha)", round(arable_steep.area() / 1e4, 1), "of", round(arable.area() / 1e4, 1))
+
+    bpv_path = os.path.join(RAST, "dmr_bpv_10m_design.tif")
+    write_bpv_raster(bpv_path, bpv_array, dmr_ds)
+    contours = contour_lines(bpv_path)
+    after_strips = add_contour_strips(ip, axes, contours, arable_steep, obvod, muses_elements, after_hedgerows)
+    after_alleys = add_field_road_alleys(ip, axes, obvod, muses_elements, after_strips)
+
+    save(axes, "ip_osi")
+    save(ip, "interakcne")
+    print("IP existing", after_hedgerows - 1,
+          "contour strips", after_strips - after_hedgerows, "km", total_length_km(axes, "navrhovaný"),
+          "alleys", after_alleys - after_strips, "km", total_length_km(axes, "navrhovaná aleja"))
+    return ip, arable, arable_steep
+
+
+# ------------------------------------------------------------ stage 6: measures OP 1–6
+def stream_protection_strip(stream_lines, obvod, arable, muses_elements):
+    """OP 1: grass strip 3–13 m from the stream axis on arable land, pieces larger than 300 m²."""
+    streams = stream_lines.intersection(obvod)
+    ring = streams.buffer(13, 4).difference(streams.buffer(3, 4))
+    strip = ring.intersection(arable).difference(muses_elements)
+    pieces = [piece for piece in geometry_parts(strip) if piece.area() > 300]
+    return union_geometries(pieces)
+
+
+def farmyard_isolation_belt(obvod, muses_elements):
+    """OP 2: belt 1–15 m around farmyards and industrial areas (VM1 12, OSM landuse within 5 m)."""
+    built_up_parts = [vm1_union(12)]
+    for landuse in gpkg_layer("osm_landuse").getFeatures():
+        if landuse["type"] in ("industrial", "farmyard") and landuse.geometry().distance(obvod) < 5:
+            built_up_parts.append(landuse.geometry())
+    built_up = union_geometries(built_up_parts)
+    if built_up.isEmpty():
+        return QgsGeometry()
+    belt = built_up.buffer(15, 4).difference(built_up.buffer(1, 2))
+    return belt.intersection(obvod).difference(muses_elements)
+
+
+def proposed_road_belt(road, obvod, muses_elements):
+    """OP 3: belt 20–40 m from the proposed road axis, outside MÚSES elements, built-up land and roads."""
+    if road.isEmpty():
+        return QgsGeometry()
+    belt = road.buffer(40, 4).difference(road.buffer(20, 4))
+    belt = belt.intersection(obvod).difference(muses_elements)
+    return belt.difference(vm1_union(11, 15, 16))
+
+
+def landslide_areas(obvod):
+    """OP 4: landslides of the geological map 1 : 50 000 (in_tl = 'z')."""
+    landslides = [feature.geometry() for feature in gpkg_layer("geologia50").getFeatures() if feature["in_tl"] == "z"]
+    return union_geometries(landslides).intersection(obvod)
+
+
+def steep_arable_land(arable):
+    """OP 6: arable land on slopes > 12° (5th BPEJ digit 6–9), pieces larger than 1000 m²."""
+    steep_soils = [feature.geometry() for feature in gpkg_layer("bpej").getFeatures() if feature["BPEJ"][4] in "6789"]
+    steep_arable = union_geometries(steep_soils).intersection(arable)
+    pieces = [piece for piece in geometry_parts(steep_arable) if piece.area() > 1000]
+    return union_geometries(pieces)
+
+
+def add_measure(measures, code, description, geometry):
+    """Add a measure with its area when its geometry is not empty."""
+    if geometry.isEmpty():
+        return
+    add_feature(measures, geometry, [code, description, geometry.area() / 1e4, None])
+
+
+def build_measures(obvod, muses_elements, stream_lines, ip, arable, arable_steep, road, proposed_ref):
+    """Layer opatrenia: measures OP 1–6 in code order.
+
+    OP 5 (erosion-control farming on slopes > 7°) stores the area covered by proposed contour strips in
+    vymera_ha and the whole block area in vymera_bloku_ha.
+    """
+    measures = memory_layer("MultiPolygon", "opatrenia", [
+        ("kod", "string"), ("typ", "string"), ("vymera_ha", "double"), ("vymera_bloku_ha", "double")])
+
+    add_measure(measures, "OP 1", "ochranný trávnatý pás pozdĺž vodných tokov na ornej pôde (š. 10 m)",
+                stream_protection_strip(stream_lines, obvod, arable, muses_elements))
+    add_measure(measures, "OP 2", "izolačná zeleň okolo hospodárskeho dvora / areálu",
+                farmyard_isolation_belt(obvod, muses_elements))
+    add_measure(measures, "OP 3",
+                "izolačná a sprievodná zeleň pozdĺž navrhovanej %s (pás š. 20 m za cestným telesom)" % proposed_ref,
+                proposed_road_belt(road, obvod, muses_elements))
+    add_measure(measures, "OP 4", "zosuvné územia – ponechať TTP a les, nerozorávať, zachytiť povrchový odtok",
+                landslide_areas(obvod))
+
+    if not arable_steep.isEmpty():
+        strips = union_geometries([feature.geometry() for feature in ip.getFeatures() if feature["stav"] == "navrhovaný"])
+        covered_by_strips = arable_steep.intersection(strips)
+        add_feature(measures, arable_steep, [
+            "OP 5",
+            "protierózna organizácia ornej pôdy na svahoch > 7° (pásové striedanie plodín, vrstevnicové obrábanie)",
+            covered_by_strips.area() / 1e4, arable_steep.area() / 1e4])
+
+    add_measure(measures, "OP 6", "zatrávnenie ornej pôdy na svahoch > 12° (5. číslica BPEJ 6 – 9)",
+                steep_arable_land(arable))
+
+    save(measures, "opatrenia")
+    print("OP", [(feature["kod"], round(feature["vymera_ha"], 2)) for feature in measures.getFeatures()])
+    return measures
+
+
+# ------------------------------------------------------------ stage 7: balance table
+def balance_rows(biocentres, biocorridors, ip, measures):
+    """Rows of bilancia_prvkov_MUSES.csv: biocentres, biocorridors, interaction elements, measures."""
+    rows = []
+    for element in biocentres.getFeatures():
+        rows.append([element["kod"], "biocentrum – " + element["nazov"], element["stav"], "",
+                     round(element["vymera_ha"], 2), ""])
+    for element in biocorridors.getFeatures():
+        rows.append([element["kod"], "biokoridor – " + element["nazov"], element["stav"],
+                     round(element["dlzka_m"] or 0), round(element["vymera_ha"], 2), ""])
+    for element in ip.getFeatures():
+        rows.append([element["kod"], element["typ"], element["stav"], round(element["dlzka_m"]),
+                     round(element["vymera_ha"], 3), ""])
+    for measure in measures.getFeatures():
+        block_ha = round(measure["vymera_bloku_ha"], 2) if measure["vymera_bloku_ha"] else ""
+        rows.append([measure["kod"], measure["typ"], "navrhované", "", round(measure["vymera_ha"], 2), block_ha])
+    return rows
+
+
+def write_muses_balance(biocentres, biocorridors, ip, measures):
+    """bilancia_prvkov_MUSES.csv: all MÚSES elements and measures with length and area."""
+    header = ["kód", "prvok / typ", "stav", "dĺžka (m)", "výmera prvku / opatrenia (ha)", "výmera bloku (ha)"]
+    rows = balance_rows(biocentres, biocorridors, ip, measures)
+    write_semicolon_csv(os.path.join(TAB, "bilancia_prvkov_MUSES.csv"), header, rows)
+    print("table written")
+
+
+# ------------------------------------------------------------ pipeline
+def main():
+    obvod = next(gpkg_layer("obvod").getFeatures()).geometry()
+    ruses_abbr = cfg("ruses.skratka", "RÚSES")
+    proposed_ref = cfg("navrhovana_cesta.ref")
+    dmr_ds, bpv_array = read_dmr_in_bpv()
+    ig_layer = optional_igr_layer()
+    stream_lines = streams_near(obvod)
+    toponym = make_toponym_namer(obvod)
+
+    road = build_power_line_and_road_layers(obvod, proposed_ref)
+    limestone = build_ppv_layer(obvod, ig_layer, stream_lines, bpv_array, dmr_ds)
+    biocentres, biocorridors = build_biocentres_and_biocorridors(obvod, limestone, toponym, ruses_abbr)
+
+    element_geometries = [feature.geometry() for feature in biocentres.getFeatures()]
+    element_geometries += [feature.geometry() for feature in biocorridors.getFeatures()]
+    muses_elements = union_geometries(element_geometries)
+
+    ip, arable, arable_steep = build_interaction_elements(obvod, muses_elements, bpv_array, dmr_ds)
+    measures = build_measures(obvod, muses_elements, stream_lines, ip, arable, arable_steep, road, proposed_ref)
+    write_muses_balance(biocentres, biocorridors, ip, measures)
+
+
+if __name__ == "__main__":
+    main()

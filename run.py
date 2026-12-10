@@ -39,32 +39,58 @@ def qgis_root():
     return os.environ.get("QGIS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
 
 
-def find_grass():
-    """GRASS z inštalácie QGIS (Windows: bin/grass*.bat) alebo z PATH (Linux: grass)."""
-    if os.name == "nt":
-        g = os.path.join(qgis_root(), "bin", "grass85.bat")
-        if os.path.exists(g):
-            return g
-        g = sorted(glob.glob(os.path.join(qgis_root(), "bin", "grass*.bat")))
-        return g[0] if g else None
-    g = sorted(glob.glob(os.path.join(qgis_root(), "bin", "grass*")))
-    return g[0] if g else shutil.which("grass")
+def grass_command(script):
+    """Command that runs a GRASS script in a temporary EPSG:5514 project.
+
+    Windows: GRASS from the QGIS installation, started through its environment batch files
+    (a shell command string). Linux: grass from the QGIS prefix or PATH (an argument list).
+    Returns None when GRASS is not found.
+    """
+    root = qgis_root()
+    target = os.path.join(SCR, script.split()[1])
+    if os.name != "nt":
+        candidates = sorted(glob.glob(os.path.join(root, "bin", "grass*")))
+        grass = candidates[0] if candidates else shutil.which("grass")
+        if not grass:
+            return None
+        return [grass, "--tmp-project", "EPSG:5514", "--exec", "python3", target]
+
+    grass = os.path.join(root, "bin", "grass85.bat")
+    if not os.path.exists(grass):
+        candidates = sorted(glob.glob(os.path.join(root, "bin", "grass*.bat")))
+        grass = candidates[0] if candidates else None
+    if not grass:
+        return None
+
+    version = os.path.splitext(os.path.basename(grass))[0]
+    paths = [
+        os.path.join(root, "bin", "o4w_env.bat"),
+        os.path.join(root, "apps", "grass", version, "etc", "env.bat"),
+        os.path.join(root, "bin", "python3.exe"),
+        os.path.join(root, "apps", "grass", version, "etc", version + ".py"),
+    ]
+    if not all(os.path.isfile(path) for path in paths):
+        return None
+
+    o4w_env, grass_env, python, grass_script = paths
+    return 'call "{}" && call "{}" && "{}" "{}" --tmp-project EPSG:5514 --exec python "{}"'.format(
+        o4w_env, grass_env, python, grass_script, target
+    )
 
 
 def run_script(script, env, log, language="sk"):
     if script.startswith("@grass "):
-        grass = find_grass()
-        if not grass:
+        cmd = grass_command(script)
+        if not cmd:
             print(cli_text("grass_missing", language)); return 1
-        py = "python" if os.name == "nt" else "python3"
-        cmd = [grass, "--tmp-project", "EPSG:5514", "--exec", py, os.path.join(SCR, script.split()[1])]
     else:
         cmd = [sys.executable, os.path.join(SCR, script)]
     t0 = time.time()
     with open(log, "a", encoding="utf8") as lf:
-        lf.write("\n===== %s  %s\n" % (time.strftime("%H:%M:%S"), " ".join(cmd)))
+        lf.write("\n===== %s  %s\n" % (time.strftime("%H:%M:%S"), cmd if isinstance(cmd, str) else " ".join(cmd)))
         lf.flush()
-        p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT, shell=os.name == "nt" and script.startswith("@grass"))
+        p = subprocess.run(cmd, cwd=SCR, env=env, stdout=lf, stderr=subprocess.STDOUT,
+                           shell=isinstance(cmd, str))
     print("  %-18s %s  (%.0f s)" % (script.replace("@grass ", ""), "OK" if p.returncode == 0 else cli_text("error_status", language, code=p.returncode), time.time() - t0))
     return p.returncode
 
@@ -100,7 +126,8 @@ def main(argv=None, language="sk"):
         for s in scripts:
             if run_script(s, env, log, language=language) != 0:
                 failed.append(s)
-                if n in ("obvod_ku", "obvod", "priprava"): print(cli_text("required_step_failed", language)); sys.exit(1)
+                if n in ("obvod_ku", "obvod", "priprava", "bpv", "ls"):
+                    print(cli_text("required_step_failed", language)); sys.exit(1)
     print(cli_text("done", language) if not failed else cli_text("done_with_errors", language, scripts=", ".join(failed)))
     sys.exit(1 if failed else 0)
 

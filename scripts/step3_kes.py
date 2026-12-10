@@ -5,6 +5,7 @@ import csv, json, collections
 import numpy as np
 from osgeo import gdal, ogr, osr
 from common import *
+from site_cfg import ppv_rules
 
 R = 2.0
 obv = next(gpkg_layer("obvod").getFeatures()).geometry()
@@ -43,9 +44,20 @@ VM = rast_geoms([(f.geometry(), f["kod"]) for f in gpkg_layer("vm1").getFeatures
 VM[OB & (VM == 0)] = 18
 Scur = np.vectorize(lambda k: S.get(int(k), 1))(VM).astype(float)
 # conifer-dominated / mixed stands detected on the orthophoto (step5_ihlic.py) -> S = 3 instead of 4 (nepôvodné ihličnany, overiť v LHP)
+# unless conifers are native to this location according to PPV rules
 if os.path.exists(os.path.join(RAST, "ihlic_mask.tif")) and cfg("kes.ihlicnany", True):
     _w = gdal.Warp("", os.path.join(RAST, "ihlic_mask.tif"), format="MEM", outputBounds=(X0, Y1 - H * R, X0 + W * R, Y1), xRes=R, yRes=R, resampleAlg="near")
     IH = (_w.ReadAsArray() == 1) & (VM == 5)
+    # check if conifers are native in PPV: if so, do not penalize to S=3
+    ppv_native_conif = False
+    for rule in ppv_rules():
+        drv = rule.get("dreviny", "")
+        if any(c in drv.lower() for c in ["smrek", "jedľa", "borovica", "ihličnan"]):
+            ppv_native_conif = True
+            break
+    if ppv_native_conif:
+        print("Conifers detected as native in PPV – not penalizing to S=3")
+        IH = np.zeros(VM.shape, bool)
 else:
     IH = np.zeros(VM.shape, bool)
 Scur[IH] = 3
@@ -89,6 +101,7 @@ with open(os.path.join(ROOT, "tabulky", "KES.csv"), "w", newline="", encoding="u
     w.writerow(["kód VM 1", "kategória SKŠ", "výmera (ha)", "stupeň ES (S)", "S × p"])
     for k in sorted(S):
         if cur[k] > 0.005:
+            # TODO (FIX-3.8): generate forest type description from PPV instead of hardcoded text
             nm = NAMES.get(k, "") + (" – listnaté a zmiešané s prevahou listnáčov" if k == 5 else "")
             w.writerow([k, nm, round(cur[k], 2), S[k], round(S[k] * cur[k], 2)])
         if k == 5 and ih_ha > 0: w.writerow(["5i", "Lesné pozemky – porasty s prevahou ihličnanov (ortofoto, overiť v LHP)", round(ih_ha, 2), 3, round(3 * ih_ha, 2)])

@@ -18,7 +18,7 @@ autor: Full name, group             # map information block
 datum: 12/2026
 datum_text: December 2026
 rok: "2026"
-# bpv_offset: 43.0                  # ellipsoidal DMR height minus Bpv; otherwise estimated from OSM peaks
+# bpv_offset: 43.0                  # manual override; otherwise the official DVRM05 model is used
 
 # ruses:
 #   nazov: RÚSES okresu ... (SAŽP 20xx)

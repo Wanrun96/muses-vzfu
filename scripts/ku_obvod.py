@@ -28,7 +28,7 @@ print("k. ú.", d["features"][0]["properties"].get("label"), KU["kod"])
 kl = QgsVectorLayer(out_ku, "ku", "ogr")
 ku = QgsGeometry.unaryUnion([f.geometry() for f in kl.getFeatures()]).makeValid()
 
-# built-up area from OSM (small query for the k. ú. only)
+# built-up area from OSM landuse + buildings with buffer
 out_lu = os.path.join(RAW, "osm_intravilan.json")
 bb = ku.boundingBox()
 tr = QgsCoordinateTransform(CRS, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
@@ -37,7 +37,8 @@ if not os.path.exists(out_lu):
     b = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
     ql = ('[out:json][timeout:300];(way["landuse"~"^(residential|commercial|retail|industrial|garages|construction)$"](%s);'
           'relation["landuse"~"^(residential|commercial|retail|industrial)$"](%s););out geom;' % (b, b))
-    open(out_lu, "wb").write(overpass_query(ql))
+    data = overpass_query(ql)   # write only after a successful download
+    open(out_lu, "wb").write(data)
 back = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsProject.instance())
 polys = []
 for e in json.load(open(out_lu, encoding="utf8"))["elements"]:
@@ -48,6 +49,28 @@ for e in json.load(open(out_lu, encoding="utf8"))["elements"]:
             polys.append(QgsGeometry.fromPolygonXY([pts]).makeValid())
 built = QgsGeometry.unaryUnion(polys).buffer(30, 4).buffer(-30, 4).intersection(ku) if polys else QgsGeometry()
 parts = [p for p in built.asGeometryCollection() if p.area() >= cfg("intravilan_min_ha", 2) * 1e4] if not built.isEmpty() else []
+
+# additional: buildings from OSM with buffer (if no landuse markup)
+out_osm = os.path.join(RAW, "osm.json")
+if os.path.exists(out_osm):
+    building_polys = []
+    for e in json.load(open(out_osm, encoding="utf8"))["elements"]:
+        if e.get("type") != "way" or not e.get("tags", {}).get("building"): continue
+        rings = [e["geometry"]] if e["type"] == "way" else []
+        for g in rings:
+            pts = [back.transform(QgsPointXY(p["lon"], p["lat"])) for p in g]
+            if len(pts) > 3 and pts[0] == pts[-1]:
+                building_polys.append(QgsGeometry.fromPolygonXY([pts]).makeValid())
+    if building_polys:
+        buildings = QgsGeometry.unaryUnion(building_polys).buffer(40, 4).buffer(-40, 4).intersection(ku)
+        building_parts = [p for p in buildings.asGeometryCollection() if p.area() >= cfg("intravilan_min_ha", 2) * 1e4] if not buildings.isEmpty() else []
+        parts.extend(building_parts)
+        print("additional buildings from OSM (ha):", [round(p.area() / 1e4, 1) for p in building_parts])
+
+# check if built-up is too small vs. number of buildings
+if len(polys) + len(building_polys if 'building_polys' in locals() else []) > 100 and sum(p.area() for p in parts) / 1e4 < 1:
+    print("WARNING: many buildings detected but small built-up area – check OSM landuse markup")
+
 print("built-up parts excluded (ha):", [round(p.area() / 1e4, 1) for p in sorted(parts, key=lambda p: -p.area())])
 obv = ku.difference(QgsGeometry.unaryUnion(parts)) if parts else ku
 obv = QgsGeometry.unaryUnion([p for p in obv.asGeometryCollection() if p.area() > 1e4])   # drop slivers at the edges
