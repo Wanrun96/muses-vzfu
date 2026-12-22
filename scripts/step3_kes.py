@@ -5,6 +5,7 @@ import csv, json, collections
 import numpy as np
 from osgeo import gdal, ogr, osr
 from common import *
+import windbreaks
 
 R = 2.0
 obv = next(gpkg_layer("obvod").getFeatures()).geometry()
@@ -61,6 +62,7 @@ layers = []
 for f in gpkg_layer("interakcne").getFeatures():
     if f["stav"] == "navrhovaný": layers.append((5, 3, f.geometry(), False, "IP pás"))
     elif f["stav"] == "navrhovaná aleja": layers.append((5, 2, f.geometry(), False, "IP aleja"))
+    elif f["stav"] == windbreaks.STATUS: layers.append((5, S[7], f.geometry(), False, "vetrolam"))
 for f in gpkg_layer("opatrenia").getFeatures():
     if f["kod"] == "OP 5": continue          # whole block – only its strips (IP) count
     s = {"OP 1": 3, "OP 2": 2, "OP 3": 2, "OP 4": 3, "OP 6": 3}[f["kod"]]
@@ -73,6 +75,7 @@ layers.sort(key=lambda l: -l[0])
 Snew = Scur.copy(); tag = np.zeros(VM.shape, "U10")
 for pr, s, g, exist, nm in layers:
     m = (rast_geoms([(g, 1)]) > 0) & OB & ~built
+    if nm == "vetrolam": m &= VM == 1
     if exist: m &= np.isin(VM, [1, 17, 18])     # in existing elements / OP 4 only arable and other land change
     Snew[m] = np.maximum(Scur[m], s); tag[m] = nm
 kn = (Snew * OB).sum() * A / p

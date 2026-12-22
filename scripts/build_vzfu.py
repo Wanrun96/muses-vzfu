@@ -7,6 +7,7 @@ def tick(m): print("[%5.0f s] %s" % (time.time() - T0, m), flush=True)
 import numpy as np
 from osgeo import gdal
 from common import *
+import windbreaks
 
 V = lambda k, d=None: cfg("vzfu." + k, d)
 HON_MAX = V("hon_max_ha", 60) * 1e4      # largest hon; bigger ones are split by a new VPC
@@ -155,6 +156,10 @@ r561 = U([f.geometry() for f in cs.getFeatures() if f["typ"] == "primary"])
 r2 = U([f.geometry() for f in cs.getFeatures() if f["typ"] == "secondary"])
 r3 = U([f.geometry() for f in cs.getFeatures() if f["typ"] == "tertiary"])
 el = zb("el_vedenie").intersection(obv.buffer(50, 2))
+# Buffer individual ZBGIS fragments before dissolving them, as for windbreak clearances.
+def power_buffer(distance):
+    return U([p.buffer(distance, 2) for p in parts(el)])
+
 # VVN 110 kV lines: OSM power=line with voltage 110000, or the OSM ways listed in vzfu.vvn_osm_id (check in OSM)
 _ids = [str(x) for x in (V("vvn_osm_id") or [])]
 vvn = U([f.geometry() for f in gpkg_layer("osm_power").getFeatures()
@@ -168,7 +173,7 @@ K1 = K1.replace("cesta ", "cesty ", 1) if K1.startswith("cesta ") else K1       
 zones = [("ochranné pásmo %s mimo zastavaného územia (50 m od osi)" % K1, r561.buffer(50, 4) if not r561.isEmpty() else E),
          ("ochranné pásmo ciest II. triedy mimo zastavaného územia (25 m od osi)", r2.buffer(25, 4) if not r2.isEmpty() else E),
          ("ochranné pásmo ciest III. triedy mimo zastavaného územia (20 m od osi)", r3.buffer(20, 4) if not r3.isEmpty() else E),
-         ("ochranné pásmo vonkajšieho vedenia VN (10 m od krajného vodiča)", minus(el.buffer(11, 2), vvn.buffer(40, 2) if not vvn.isEmpty() else E) if not el.isEmpty() else E),
+         ("ochranné pásmo vonkajšieho vedenia VN (10 m od krajného vodiča)", minus(power_buffer(11), vvn.buffer(40, 2) if not vvn.isEmpty() else E) if not el.isEmpty() else E),
          ("ochranné pásmo vedenia VVN 110 kV (15 m od krajného vodiča, cca 20 m od osi)", vvn.buffer(20, 2) if not vvn.isEmpty() else E),
          ("pobrežné pozemky vodohospodársky významného toku %s (10 m)" % VVT_N, tok.buffer(10, 4).difference(tok) if not tok.isEmpty() else E),
          ("pobrežné pozemky drobných vodných tokov (5 m)", minus(ostatne.buffer(5, 4).difference(ostatne), tok.buffer(10, 4) if not tok.isEmpty() else E) if not ostatne.isEmpty() else E)]
@@ -177,13 +182,14 @@ for kat, g in zones:
     g = g.intersection(obv)
     if not g.isEmpty(): addf(op, g, [kat, g.area() / 1e4])
 save(op, "ochranne_pasma")
-elv = mem("MultiPolygon", "el_vedenie_obvod", [("v", "int")]); addf(elv, el.buffer(1.5, 2), [1]); save(elv, "el_vedenie_obvod")
+elv = mem("MultiPolygon", "el_vedenie_obvod", [("v", "int")]); addf(elv, power_buffer(1.5), [1]); save(elv, "el_vedenie_obvod")
 print("protection zones", [(f["kat"][:30], round(f["vymera_ha"], 1)) for f in op.getFeatures()])
 
 # ------------------------------------------------------------ road network proposal (C_UM-1)
 osi = list(gpkg_layer("ip_osi").getFeatures())
-wb_axes = U([f.geometry() for f in osi if f["stav"] == "navrhovaný"])          # contour strips (IP)
 blok_axes = [f.geometry() for f in osi if f["stav"] == "navrhovaný"]
+belts = [f for f in gpkg_layer("interakcne").getFeatures() if f["stav"] == windbreaks.STATUS]
+belt_land = U([f.geometry() for f in belts])
 cn = mem("MultiLineString", "cesty_navrh", [("kod", "string"), ("kat", "string"), ("stav", "string"), ("kategoria", "string"),
                                             ("sirka_m", "double"), ("sirka_poz_m", "double"), ("dlzka_m", "double")])
 # width of the road land (pozemok cesty = koruna + krajnice, priekopy/zasakovacie pásy)
@@ -191,12 +197,11 @@ POZ = {"HPC": 8.0, "VPC": 7.0, "prístupová": 5.0}
 kept = []
 def addroad(g, kat, stav, kateg, w, wp=None):
     if wp is None: wp = POZ.get(kat, w)
+    if not belt_land.isEmpty() and stav.startswith("navrhovaná"):
+        g = g.difference(belt_land.buffer(wp / 2 + 0.1, 8))
     for p in parts(g.intersection(obv)):
         if p.length() < 20: continue
         addf(cn, p, ["", kat, stav, kateg, w, wp, p.length()]); kept.append((kat, stav, p))
-def az_line(p):
-    v = p.asPolyline() if not p.isMultipart() else p.asMultiPolyline()[0]
-    return math.degrees(math.atan2(v[-1].x() - v[0].x(), v[-1].y() - v[0].y())) % 180
 # RBk / MBk along streams + riparian land: field roads stay unpaved there (no reconstruction)
 # hydric biocorridors along named streams (they have a width; the forest complex has none)
 rbk18 = U([f.geometry() for f in gpkg_layer("biokoridory").getFeatures() if f["sirka_m"] and not f["nazov"].startswith("bezmenný")])
@@ -261,11 +266,11 @@ def extend(g, d=150):
         ux, uy = (b.x() - a.x()) / L, (b.y() - a.y()) / L
         out.append(QgsGeometry.fromPolylineXY([QgsPointXY(a.x() - ux * d, a.y() - uy * d)] + v[1:-1] + [QgsPointXY(b.x() + ux * d, b.y() + uy * d)]))
     return U(out)
-# windbreak axes extended to the neighbouring road / block edge (they end at LPIS block borders)
-wb_ext = U([extend(f.geometry(), 30) for f in osi if f["stav"] == "navrhovaný"]).intersection(obv)
+# Extend contour axes only. Windbreaks retain their exact planted footprint.
+contour_ext = U([extend(g, 30) for g in blok_axes]).intersection(obv)
 BLOCK = vm(5, 6, 11, 12).simplify(3).buffer(0.5, 2)
 musel = musel.simplify(2).buffer(0, 2)
-fixed_barrier = U([wb_ext.buffer(6, 2), musel, wpoly.simplify(2).buffer(0.5, 2), BLOCK]).intersection(obv.buffer(10, 2))
+fixed_barrier = U([contour_ext.buffer(6, 2), belt_land, musel, wpoly.simplify(2).buffer(0.5, 2), BLOCK]).intersection(obv.buffer(10, 2))
 tick("fixed barrier ready")
 
 def azimut(g):
@@ -275,11 +280,11 @@ def azimut(g):
     sxx = sum((x - mx) ** 2 for x in xs); syy = sum((y - my) ** 2 for y in ys); sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
     return (90 - math.degrees(0.5 * math.atan2(2 * sxy, sxx - syy))) % 180
 
-removed, wb_only = set(), []   # pruned new roads; windbreaks that stay as hon boundary without a road
-def make_hony(rm=None, wbo=None):
-    rm = removed if rm is None else rm; wbo = wb_only if wbo is None else wbo
+removed = set()
+def make_hony(rm=None):
+    rm = removed if rm is None else rm
     barrier = U([f.geometry().buffer(max(f["sirka_poz_m"], 3) / 2, 2) for f in cn.getFeatures() if f["kat"] not in ("zrušená", "lesná") and f.id() not in rm] +
-                [fixed_barrier] + [g.buffer(6, 2) for g in wbo])
+                [fixed_barrier])
     rest = obv.difference(barrier)
     return sorted([p for p in parts(rest) if p.area() > 5000], key=lambda p: (-round(p.centroid().asPoint().y() / 500), p.centroid().asPoint().x()))
 
@@ -316,8 +321,7 @@ for it in range(10):
                                                QgsPointXY(cx + d * math.sin(r), cy + d * math.cos(r))]).intersection(p.buffer(3, 2))
             addroad(line, "VPC", "navrhovaná – nová (delenie honu)", "P 4/30", 4.0)
 
-# pruning: a hon needs access from one side only -> a new VPC along a windbreak is dropped (the windbreak stays as the hon
-# boundary) when every hon keeps >= 150 m of its boundary along a road and all hony stay <= 60 ha.
+# Prune new roads along contours. All IPs remain barriers independently of the road network.
 # Roads on protected soils (A_UM-5b) are tested first.
 ch_g = U([f.geometry() for f in gpkg_layer("bpej_obvod").getFeatures() if f["chranena"] == 1])
 def no_access(hs, rm):
@@ -337,13 +341,13 @@ cand.sort(key=lambda f: (-f.geometry().buffer(3.5, 2).intersection(ch_g).area() 
 tick("pruning %d candidates" % len(cand))
 for f in cand:
     tick("  candidate %d" % f.id())
-    rm = removed | {f.id()}; wbo = wb_only
+    rm = removed | {f.id()}
     if far_ha(rm) > base_far + 2.0: continue   # nárast plochy vzdialenej od ciest nad 600 m najviac o 2 ha
-    hs = make_hony(rm, wbo)
+    hs = make_hony(rm)
     if max(p.area() for p in hs) <= HON_MAX and no_access(hs, rm) <= base_na + 0.5:
-        removed.add(f.id()); wb_only[:] = wbo
+        removed.add(f.id())
 print("pruned new VPC:", len(removed), "km", round(sum(f["dlzka_m"] for f in cn.getFeatures() if f.id() in removed) / 1000, 2),
-      "of which windbreak kept without road:", len(wb_only))
+      "windbreaks retained:", len(belts))
 tick("cn.dataProvider().deleteF")
 cn.dataProvider().deleteFeatures(list(removed)); removed.clear()
 # codes
@@ -379,10 +383,9 @@ new_land = U([f.geometry().buffer(f["sirka_poz_m"] / 2, 2) for f in cn.getFeatur
 print("new road land on protected soils (ha):", round(new_land.intersection(ch_g).area() / 1e4, 2), "of", round(new_land.area() / 1e4, 2))
 print("road proposal", rows, "arable >600 m from road (ha):", round(far_ha, 2))
 
-bo_l = gpkg_layer("bpej_obvod"); ve = gpkg_layer("veterna_erozia"); vm1l = gpkg_layer("vm1_raw")
+bo_l = gpkg_layer("bpej_obvod"); vm1l = gpkg_layer("vm1_raw")
 WE = lambda b: 4 if b[2:4] == "00" else {"0": 0, "1": 0, "2": 1, "3": 1, "4": 2, "5": 2, "6": 3, "7": 3}.get(b[4], 4)
 idx_b = QgsSpatialIndex(bo_l.getFeatures()); fb = {f.id(): f for f in bo_l.getFeatures()}
-idx_v = QgsSpatialIndex(ve.getFeatures()); fv = {f.id(): f for f in ve.getFeatures()}
 idx_m = QgsSpatialIndex(vm1l.getFeatures()); fm = {f.id(): f for f in vm1l.getFeatures()}
 def dominant(g, idx, feats, field):
     acc = {}
@@ -392,10 +395,9 @@ def dominant(g, idx, feats, field):
     return max(acc, key=acc.get) if acc else None
 FUN = {1: "orná pôda", 2: "TTP", 3: "sady a záhrady", 18: "ostatné"}
 # remnants < 8 ha left by the cuts are joined to the neighbouring hon with the longest contact (sum <= 60 ha);
-# the joint is bridged across windbreak extensions / gaps, never across a road, a MÚSES element or water
+# Do not fill the footprint of a windbreak, road, other MÚSES element or water when joining fragments.
 road_land = U([f.geometry().buffer(max(f["sirka_poz_m"], 3) / 2, 2) for f in cn.getFeatures() if f["kat"] not in ("zrušená", "lesná")])
-nobridge = U([road_land, musel, wpoly.buffer(0.5, 2), BLOCK, U([f.geometry() for f in gpkg_layer("interakcne").getFeatures()]),
-              U([g.buffer(6, 2) for g in wb_only])])
+nobridge = U([road_land, musel, wpoly.buffer(0.5, 2), BLOCK, U([f.geometry() for f in gpkg_layer("interakcne").getFeatures()])])
 tick("hs = make_hony(); merged_")
 hs = make_hony(); merged_n = 0; isolated = []
 while True:
@@ -403,9 +405,11 @@ while True:
     if not small: break
     p = small[0]; hs.remove(p)
     cand = []
+    nearby = p.boundingBox().buffered(60)
+    p_buffer = p.buffer(30, 2)
     for q in hs:
-        if q.area() + p.area() > HON_MAX: continue
-        contact = p.buffer(30, 2).intersection(q.buffer(30, 2))
+        if not nearby.intersects(q.boundingBox()) or q.area() + p.area() > HON_MAX: continue
+        contact = p_buffer.intersection(q.buffer(30, 2))
         if not contact.isEmpty(): cand.append((contact.area(), q, contact))
     if not cand:   # isolated remnant (e.g. between canal and road): kept aside as a small plot
         isolated.append(p); continue
@@ -483,8 +487,11 @@ for f in cn.getFeatures():
     if f["kat"] in ("HPC", "VPC", "prístupová"):
         sz("spoločné – komunikačné", "SZO-DOP", "%s %s (%s, %s, pozemok š. %g m)" % (f["kod"], f["kat"], f["kategoria"], f["stav"], f["sirka_poz_m"]),
            f.geometry().buffer(f["sirka_poz_m"] / 2, 2).intersection(obv), f["dlzka_m"])
-vd = mem("MultiPolygon", "vetrolamy_delenie", [("nazov", "string"), ("dlzka_m", "double")])
-save(vd, "vetrolamy_delenie")      # windbreaks are not designed (empty layer kept for the map scripts)
+# The dedicated layer is a view of the IP proposal. Count it only in the IP loop below.
+vd = mem("MultiPolygon", "vetrolamy_delenie", [("nazov", "string"), ("dlzka_m", "double"), ("kod", "string"), ("vymera_ha", "double")])
+for f in belts:
+    addf(vd, f.geometry(), [f["typ"], f["dlzka_m"], f["kod"], f["vymera_ha"]])
+save(vd, "vetrolamy_delenie")
 for f in gpkg_layer("opatrenia").getFeatures():
     if f["kod"] == "OP 1": sz("spoločné – vodohospodárske", "SZO-VOD", "OP 1 – ochranný trávnatý pás pozdĺž tokov a kanálov", f.geometry())
 # MÚSES elements: lesné pozemky inside them stay forest land (LHP) and are not part of SZO; only non-forest land counts

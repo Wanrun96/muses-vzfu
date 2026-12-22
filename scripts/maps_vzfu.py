@@ -301,8 +301,9 @@ def c1():
     add_obvod(s); scv_label(s); r6(s)
     vy = vlayer("vyhybne", "Výhybne (cca á 300 m na jednopruhových cestách)"); single(vy, marker_sym("#000000", 1.6, "triangle")); s.add(vy)
     roads_design(s)
+    add_windbreaks(s)
     al = vlayer("ip_osi", "Aleje pozdĺž ciest (IP z MÚSES)", "stav = 'navrhovaná aleja'"); single(al, line_sym("#006d2c", 0.5, "dot")); s.add(al)
-    ip = vlayer("interakcne", "Protierózne pásy po vrstevnici (MÚSES)", "stav = 'navrhovaný'"); single(ip, fill_sym("#7fff00", "#2e8b00", 0.3)); s.add(ip)
+    ip = vlayer("interakcne", "Protierózne pásy po vrstevnici (MÚSES)", "stav = 'navrhovaný'"); single(ip, fill_sym("#7fff00", "#2e8b00", 0.3)); add_if(s, ip)
     k = vlayer("kanaly", "Vodné toky"); single(k, fill_sym("#1f63c6", "#1f63c6", 0.1)); s.add(k)
     s.add(vm1_raster(0.25), False)
     T = tab("C_UM1_cesty_navrh.csv")
@@ -322,8 +323,9 @@ def c2a():
     s = Sheet("C_UM-2a", "Prieskum ohrozenosti pôdy vodnou eróziou a návrh protieróznych opatrení")
     add_obvod(s); scv_label(s)
     h = vlayer("hony", "Hranice nových honov"); single(h, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#333333", "outline_width": "0.25"})); s.add(h)
+    wind_note = add_windbreaks(s)
     ip = vlayer("interakcne", "Protierózne pásy po vrstevnici (š. 10 m, trávnatý pás s drevinami)", "stav = 'navrhovaný'")
-    single(ip, fill_sym("#2e8b00", "#1d5a00", 0.4)); s.add(ip)
+    single(ip, fill_sym("#2e8b00", "#1d5a00", 0.4)); add_if(s, ip)
     o5 = vlayer("opatrenia", "OP 5 – protierózna organizácia ornej pôdy (vrstevnicové obrábanie, pásové striedanie plodín)", "kod = 'OP 5'")
     single(o5, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#e31a1c", "outline_width": "0.5", "outline_style": "dash"})); s.add(o5)
     o6 = vlayer("opatrenia", "OP 6 – zatrávnenie ornej pôdy na svahoch > 12°", "kod = 'OP 6'"); single(o6, fill_sym("#33a02c", "#33a02c", 0.3, 220, "horizontal")); s.add(o6)
@@ -333,7 +335,7 @@ def c2a():
     b.setRenderer(QgsCategorizedSymbolRenderer(M.WE_EXPR, [QgsRendererCategory(k, fill_sym(c, "#8a8a8a", 0.1, 170), l) for k, l, c in M.WE if k != "0"]))
     s.add(b)
     ipk = sum(f["dlzka_m"] for f in vlayer("ip_osi").getFeatures() if f["stav"] == "navrhovaný") / 1000
-    s.notes = NOTE("C_UM-2a", ["Veterná erózia: pozri B_UM-4c – vetrolamy skript nenavrhuje.",
+    s.notes = NOTE("C_UM-2a", [wind_note or "Ohrozenie veternou eróziou zobrazuje mapa A_UM-8b.",
                "Proti vodnej erózii: pásy po vrstevnici á cca 15 m výšky (%s km), vrstevnicové" % ha(ipk),
                "obrábanie a pásové striedanie plodín na ornej pôde nad 7°, zatrávnenie svahov",
                "nad 12° a zosuvov; hony s funkciou TTP (výsledná mapa). Bez úzkoriadkových",
@@ -374,8 +376,9 @@ def vysledna():
     add_obvod(s); scv_label(s); r6(s)
     vy = vlayer("vyhybne", "x"); single(vy, marker_sym("#000000", 1.2, "triangle")); s.add(vy, False)
     roads_design(s)
+    add_windbreaks(s)
     al = vlayer("ip_osi", "Aleje pozdĺž ciest", "stav = 'navrhovaná aleja'"); single(al, line_sym("#006d2c", 0.5, "dot")); s.add(al)
-    ip = vlayer("interakcne", "Interakčné prvky – protierózne pásy a líniová NDV", "stav <> 'navrhovaná aleja'"); single(ip, fill_sym("#4fbf00", "#1d5a00", 0.3)); s.add(ip)
+    ip = vlayer("interakcne", "Interakčné prvky – protierózne pásy po vrstevnici a líniová NDV", "stav IN ('existujúci','navrhovaný')"); single(ip, fill_sym("#4fbf00", "#1d5a00", 0.3)); add_if(s, ip)
     bc = vlayer("biocentra", "Biocentrá %s" % kods("biocentra", "MBc")); single(bc, fill_sym("#d7191c", "#8b0000", 0.5, 160, "b_diagonal")); label(bc, "kod", 7.5, "#8b0000", True, bold=True); add_if(s, bc)
     bk = vlayer("biokoridory", LEG("a10_biokoridory", "Biokoridory %s" % bk_names())); single(bk, fill_sym("#ff8c00", "#b35900", 0.4, 110)); add_if(s, bk)
     op = vlayer("opatrenia", "OP 1 – 3, OP 6 – ochranné pásy, izolačná zeleň, zatrávnenie", "kod IN ('OP 1','OP 2','OP 3','OP 6')"); single(op, fill_sym("#b2df8a", "#33a02c", 0.2)); s.add(op)

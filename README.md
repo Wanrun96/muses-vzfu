@@ -134,11 +134,39 @@ Stiahnuté vstupy sa pri opakovanom spustení používajú z lokálneho priečin
 
 Konfigurácia `sites/<k_u>.yaml` obsahuje nastavenia územia, stupne ekologickej stability, vybrané prahové hodnoty a vlastné texty. Príklady ich zápisu sú v `sites/sablona.yaml`. Ďalšie geometrické pravidlá a prahové hodnoty sú definované priamo vo výpočtových skriptoch.
 
+### Vetrolamy
+
+V časti `muses` zvoľ `auto` na odhad osi silného vetra alebo zadaj overený smer, **odkiaľ fúka erózne účinný vietor**. Číselný azimut sa meria od geografického severu v smere hodinových ručičiek (0 až menej ako 360°, napríklad `315` pre severozápadný vietor). Bez sekcie `vetrolamy` sa zobrazí iba ohrozenie pôdy. Údaje o vetre sa sťahujú len pri voľbe `auto`.
+
+```yaml
+muses:
+  vetrolamy:
+    smer_vetra_deg: auto
+    # mesiace_vetra: [3, 4, 5]  # príklad pre jar, predvolene celý rok
+    sirka_m: 12
+    rozstup_m: 400
+    min_dlzka_m: 150
+    min_plocha_ha: 2
+    min_erozia: 2
+```
+
+Pri voľbe `auto` sa súradnice ťažiska obvodu pošlú do [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api). Hodinové rýchlosti a smery vetra vo výške 10 m za roky 2016 – 2025 (UTC) pochádzajú z [ERA5](https://doi.org/10.24381/cds.adbb2d47). Odpoveď sa uloží do `data/raw/era5_*.json` a pri zmene mesiacov sa použije znovu. Bezplatné API je určené na [nekomerčné použitie](https://open-meteo.com/en/terms).
+
+Mesiace vyber podľa obdobia, keď pôdu nekryje porast. Skript vynechá bezvetrie a z hodín s rýchlosťou aspoň na úrovni 90. percentilu vypočíta priemer dvojitých uhlov. Polovica výsledného uhla určí os, takže opačné vetry sa navzájom nevyrušia. Pri viac ako 10 % chýbajúcich hodín, bezvetrí počas celého obdobia alebo slabej sústredenosti smerov (dĺžka priemerného vektora R₂ < 0,2) sa výpočet zastaví. Tieto hranice slúžia na predbežný návrh. Prah erózie závisí aj od pôdy a jej vlhkosti.
+
+V `tabulky/veterna_ruzica.csv` sú počty a podiely hodín v 16 smeroch, prah rýchlosti a obidve osi. Súbor `veterna_ruzica.svg` zobrazuje silný vietor. Pri návrhu pásov sa ružica zobrazí aj na B_UM-4c a A_UM-8b. Mriežka ERA5 má rozlíšenie približne 25 km, preto smer over podľa miestnych meraní a reliéfu.
+
+Krok `muses` pretne ornú pôdu v obvode (VM 1, kód 1) s triedami veternej erózie VÚPOP od zvoleného prahu po triedu 4. Odpočíta prvky MÚSES, opatrenia a orientačné odstupy od zmapovaných ciest, tratí, budov, tokov a sietí. V každej súvislej ploche od 2 ha vedie osi [kolmo na vietor](https://www.nrcs.usda.gov/conservation-basics/land/forests/agroforestry-systems/field-windbreak) so zohľadnením natočenia siete S-JTSK. Pásy majú predvolenú šírku 12 m a rozstup osí 400 m. Úseky kratšie ako 150 m sa vynechajú.
+
+Vrstvy `interakcne` a `ip_osi` spája kód IP. Filter `"stav" = 'navrhovaný vetrolam'` vyberie návrh. Dĺžku a výmeru uvádza `bilancia_prvkov_MUSES.csv`. V KES sa použije stupeň líniovej NDV (kód 7). VZFU vyčlení pásy z honov a zaradí ich medzi protierózne zariadenia. Vrstva `vetrolamy_delenie` zobrazuje tie isté pásy. Na kontrolu slúžia mapy B_UM-4c, VM 3 a výsledná mapa VZFU.
+
+Ak sú vstupné vrstvy už pripravené, spusti `run.bat --site nazov_uzemia --from muses`. Tento krok prepíše aj ručné zmeny návrhu. Pred spustením si ich zálohuj.
+
 ## Obmedzenia a odborné overenie
 
 - Druhové zloženie porastov, invázne druhy, kultúrne prvky, skládky a meliorácie vyžadujú terénny prieskum. Príslušné položky v mapách a evidenčných listoch sú označené „terénny prieskum“ alebo „doplniť“.
 - Kódy, názvy a väzby prvkov RÚSES sa dopĺňajú podľa textovej a mapovej časti RÚSES okresu do `sites/*.yaml`. Automatické označenie prvku ako regionálneho alebo nadregionálneho nepotvrdzuje jeho zhodu s RÚSES.
-- Návrhové pravidlá sú určené pre pahorkatinné a vrchovinné územia s vodnou eróziou. Vetrolamy sa automaticky nenavrhujú. V rovinatých oblastiach s veternou eróziou, napríklad v Podunajskej nížine, mapa B_UM-4c zobrazuje ohrozenie; návrh vetrolamov vyžaduje samostatné spracovanie.
+- Návrh vetrolamov je orientačný. Smer vetra over podľa miestnej veternej ružice. Šírku, rozstup a druhovú skladbu uprav podľa stanovišťa a očakávanej výšky porastu. V teréne over prístup na pozemky, existujúce porasty a ochranné pásma. Výmera výsadby nevyjadruje výmeru pôdy chránenej pred vetrom.
 - PPV sa odvodzuje podľa IG rajónov, nadmorskej výšky a vodných tokov. Vymedzenie jednotiek treba porovnať s Geobotanickou mapou (Michalko a kol.).
 - Rekonštrukcia historického využitia je poloautomatická. Lúky sa rozpoznávajú len čiastočne a značky viníc sa nerozpoznávajú, preto môžu byť vinice zaradené do ornej pôdy. Na listoch III. vojenského mapovania s lesom bez kruhových značiek vzniká rovnaká chyba; v ukážke Modry sa týka horskej časti lesa. Výsledok sa kontroluje na `data/raw/img/hist_kontrola.png` a podľa potreby sa opraví vrstva `hist_vyuzitie`.
 - Chránené územia sa preberajú z OSM. Ich rozsah a kategórie vyžadujú overenie podľa údajov ŠOP SR a na enviroportal.sk.

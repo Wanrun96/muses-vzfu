@@ -91,7 +91,7 @@ def main(argv=None, language="sk"):
         for s in scripts:
             if run_script(s, env, log, language=language) != 0:
                 failed.append(s)
-                if n in ("obvod_ku", "obvod", "priprava"): print(cli_text("required_step_failed", language)); sys.exit(1)
+                if n in ("obvod_ku", "obvod", "stiahnut", "priprava", "bpv"): print(cli_text("required_step_failed", language)); sys.exit(1)
     print(cli_text("done", language) if not failed else cli_text("done_with_errors", language, scripts=", ".join(failed)))
     sys.exit(1 if failed else 0)
 

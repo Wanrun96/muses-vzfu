@@ -1,13 +1,19 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
 # MÚSES: derived layers – el. lines, proposed road (e.g. R6), PPV, VM 3 MÚSES proposal
-# designed for hilly territory with water erosion on arable slopes (contour strips); wind erosion (windbreaks) is not designed
+# Contour strips for water erosion and optional windbreaks for exposed arable land.
 import csv, math, json
 import numpy as np
 from osgeo import gdal, ogr
 from common import *
+import windbreaks
 
 obv = next(gpkg_layer("obvod").getFeatures()).geometry()
+wind, rose = windbreaks.resolve(cfg("muses.vetrolamy"), obv, CRS, RAW)
+erosion = gpkg_layer("veterna_erozia") if wind else None
+if rose:
+    print("ERA5 wind axis %.2f° / %.2f°, P90 %.2f m/s, R2 %.3f, belt %.2f°" % (
+        rose.direction, (rose.direction + 180) % 360, rose.p90, rose.concentration, rose.belt))
 ZB = ZBGIS_GPKG
 BPV = bpv_offset()
 RUSES = cfg("ruses.skratka", "RÚSES")
@@ -213,7 +219,6 @@ for p in parts(tr):
     addf(ip, poly, ["IP %d" % k, "líniový – navrhovaná aleja pozdĺž poľnej cesty (ovocné a pôvodné dreviny, š. 6 m)", "navrhovaná aleja",
                     poly.area() / 1e4, p.length()])
     addf(osi, p, ["IP %d" % k, "navrhovaná aleja", p.length()]); k += 1; n_al += 1
-save(osi, "ip_osi"); save(ip, "interakcne")
 print("IP existing", n_ex, "contour strips", n_c, "km", round(sum(f["dlzka_m"] for f in osi.getFeatures() if f["stav"] == "navrhovaný") / 1000, 2),
       "alleys", n_al, "km", round(sum(f["dlzka_m"] for f in osi.getFeatures() if f["stav"] == "navrhovaná aleja") / 1000, 2))
 
@@ -239,7 +244,32 @@ if not ar_st.isEmpty():
 st12 = U([p for p in parts(U([f.geometry() for f in gpkg_layer("bpej").getFeatures() if f["BPEJ"][4] in "6789"]).intersection(arable)) if p.area() > 1000])
 if not st12.isEmpty():
     addf(op, st12, ["OP 6", "zatrávnenie ornej pôdy na svahoch > 12° (5. číslica BPEJ 6 – 9)", st12.area() / 1e4, None])
+
+# Windbreaks are separate IPs. Existing and proposed elements take precedence.
+if wind:
+    exposed = windbreaks.exposed_land(arable, erosion, wind)
+    if not exposed.isEmpty():
+        elements = [nodes] + [f.geometry() for layer in (ip, op) for f in layer.getFeatures()]
+        excluded = windbreaks.obstacles(exposed, gpkg_layer, elements, el, r6)
+        north = QgsBearingUtils.bearingTrueNorth(CRS, QgsProject.instance().transformContext(), obv.boundingBox().center())
+        direction = ("os vetra ERA5 %s°/%s°" % (fnum(rose.direction), fnum((rose.direction + 180) % 360))
+                     if rose else "vietor z %g°" % wind.smer_vetra_deg)
+        typ = "vetrolam s krovinným podrastom (šírka %g m, %s, rozstup %g m)" % (
+            wind.sirka_m, direction, wind.rozstup_m)
+        for axis, belt in windbreaks.strips(exposed, excluded, wind, north):
+            code = "IP %d" % k
+            addf(ip, belt, [code, typ, windbreaks.STATUS, belt.area() / 1e4, axis.length()])
+            addf(osi, axis, [code, windbreaks.STATUS, axis.length()])
+            k += 1
+    belts = [f for f in ip.getFeatures() if f["stav"] == windbreaks.STATUS]
+    print("exposed arable %.2f ha, windbreaks %d, %.2f km, %.3f ha" % (
+        0 if exposed.isEmpty() else exposed.area() / 1e4, len(belts),
+        sum(f["dlzka_m"] for f in belts) / 1000, sum(f["vymera_ha"] for f in belts)))
+save(osi, "ip_osi"); save(ip, "interakcne")
 save(op, "opatrenia")
+if rose:
+    from wind_chart import write_report
+    write_report(rose, TAB, KU["nazov"])
 print("OP", [(f["kod"], round(f["vymera_ha"], 2)) for f in op.getFeatures()])
 
 with open(os.path.join(TAB, "bilancia_prvkov_MUSES.csv"), "w", newline="", encoding="utf-8-sig") as fh:

@@ -134,11 +134,39 @@ Downloaded inputs are reused from `work/<area>/data/raw/`. Delete a specific cac
 
 The `sites/<area>.yaml` configuration defines area settings, ecological stability degrees, selected thresholds and custom text. Examples are provided in `sites/sablona.en.yaml`. Other geometry rules and thresholds are defined in the processing scripts.
 
+### Windbreaks
+
+In the site's existing `muses` section, use `auto` to estimate the axis of stronger winds or specify the verified direction **from which the erosive wind blows**. Enter a number in degrees clockwise from true north (0 inclusive to 360 exclusive, e.g. `315` for a northwesterly wind). Omit `vetrolamy` to map exposure without proposing new belts. Only `auto` requests weather data.
+
+```yaml
+muses:
+  vetrolamy:
+    smer_vetra_deg: auto
+    # mesiace_vetra: [3, 4, 5]  # spring example, defaults to the whole year
+    sirka_m: 12
+    rozstup_m: 400
+    min_dlzka_m: 150
+    min_plocha_ha: 2
+    min_erozia: 2
+```
+
+With `auto`, the script sends the centroid coordinates of the project area to [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api). It requests hourly [ERA5](https://doi.org/10.24381/cds.adbb2d47) wind speed and direction at 10 m for 2016–2025 (UTC). The response is cached in `data/raw/era5_*.json` and reused when you change months. The free API is for [non-commercial use](https://open-meteo.com/en/terms).
+
+Select months when the soil is bare. The script excludes calm hours and selects speeds at or above the 90th percentile for the chosen months. It doubles the angles, takes their circular mean and halves the result so that opposite winds share one axis. The calculation stops if over 10% of hours are missing, all hours are calm or the axis is poorly defined (mean resultant length R₂ below 0.2). These are screening choices. Soil conditions and moisture also affect the erosion threshold.
+
+See `tabulky/veterna_ruzica.csv` for hourly counts and shares in 16 sectors, the speed cutoff and both axes. The strong-wind rose in `veterna_ruzica.svg` also appears on B_UM-4c and A_UM-8b when belts are proposed. ERA5 has a grid spacing of about 25 km. Check local observations and terrain before adopting the direction.
+
+The `muses` step intersects arable land inside the boundary (VM 1 code 1) with VÚPOP wind erosion classes from the chosen threshold through class 4. It excludes MÚSES elements, measures and preliminary buffers around mapped roads, railways, buildings, streams and utilities. Within each remaining patch of at least 2 ha, axes run [perpendicular to the wind](https://www.nrcs.usda.gov/conservation-basics/land/forests/agroforestry-systems/field-windbreak) with a correction for grid north in S-JTSK. Defaults are 12 m width and 400 m spacing between axes. Segments shorter than 150 m are discarded.
+
+Filter `interakcne` and `ip_osi` with `"stav" = 'navrhovaný vetrolam'` and match the polygons and axes by IP code. Lengths and areas appear in `bilancia_prvkov_MUSES.csv`. KES uses the linear woody vegetation score (code 7). VZFU excludes these strips from field blocks and counts them as erosion-control facilities. The `vetrolamy_delenie` layer shows the same belts. Check the proposal on B_UM-4c, VM 3 and the final VZFU map.
+
+With the earlier processing steps complete, run `run_en.bat --site my_area --from muses`. Back up manual edits first because this rebuilds the proposal layers.
+
 ## Limitations and expert review
 
 - Species composition, invasive species, cultural features, waste dumps and land drainage require field survey. Relevant map and record entries are marked „terénny prieskum“ (field survey) or „doplniť“ (to be completed).
 - RÚSES element codes, names and connections must be entered in `sites/*.yaml` from the district RÚSES text and maps. Automatic classification as a regional or supraregional element does not establish agreement with RÚSES.
-- Proposal rules are intended for hilly and upland areas affected by water erosion. Windbreaks are not designed automatically. In flat areas affected by wind erosion, such as the Podunajská nížina, map B_UM-4c shows the hazard; windbreak design requires separate work.
+- Windbreak locations are preliminary. Verify the direction against the local wind rose, adapt width, spacing and species to site conditions and expected tree height, and check access, existing vegetation and easements in the field. The reported area measures the planting footprint. The extent of wind protection is not modelled.
 - Potential natural vegetation is derived from IG regions, elevation and streams. Units must be checked against the Geobotanical Map (Michalko et al.).
 - Historical land use reconstruction is semi-automatic. Meadow symbols are only partly recognised, and vineyard symbols are not recognised, so vineyards may be classified as arable land. The same error occurs where Third Military Survey sheets depict forest without circular symbols; in Modra this affects the mountain forest. Review `data/raw/img/hist_kontrola.png` and correct the `hist_vyuzitie` layer as needed.
 - Protected areas are taken from OSM. Boundaries and categories require verification against ŠOP SR data and enviroportal.sk.

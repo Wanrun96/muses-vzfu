@@ -21,6 +21,25 @@ def get(url, data=None, tries=4, timeout=120):
             print("  retry", i, e); time.sleep(3)
     raise RuntimeError(url)
 
+# Overpass is often overloaded (429 / 502 / 504, or 200 with a "runtime error" remark): several mirrors, long back-off
+OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter"]
+
+def overpass_query(ql, rounds=4, timeout=600):
+    body = urllib.parse.urlencode({"data": ql}).encode()
+    for i in range(rounds):
+        for url in OVERPASS:
+            try:
+                data = get(url, data=body, tries=1, timeout=timeout)
+                rem = json.loads(data).get("remark", "")
+                if "runtime error" in rem or "timed out" in rem:
+                    raise RuntimeError(rem[:200])
+                return data
+            except Exception as e:
+                print("  overpass", url.split("/")[2], "round", i, e)
+        time.sleep(60 * (i + 1))
+    raise RuntimeError("Overpass: all mirrors failed")
+
 def arcgis(base, layer, name, buf=500, where="1=1", sr=5514, page=1000):
     out = os.path.join(RAW, name + ".geojson")
     if os.path.exists(out):

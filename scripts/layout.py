@@ -91,6 +91,7 @@ class Sheet:
         self.layers = []    # top first
         self.legend_layers = []
         self.extra_legend = []
+        self.legend_picture = None
         self.notes = []
         self.extent = extent
         self.inset = None
@@ -199,6 +200,19 @@ class Sheet:
             style_legend(lbl, sh, gp); lh = legend_h()
         if 66 + lh > 221: print("  !! legend overflow", self.code, round(66 + lh, 1))
         leg.adjustBoxSize()
+        if self.legend_picture:
+            path, ratio = self.legend_picture
+            top = 66 + lh + 2
+            space = 219 - nh - 2 - top
+            width = min(RIGHT_W - 4, space * ratio)
+            if width >= 80:
+                pic = QgsLayoutItemPicture(lay)
+                pic.setPicturePath(path)
+                pic.attemptMove(QgsLayoutPoint(RIGHT_X + (RIGHT_W - width) / 2, top + (space - width / ratio) / 2))
+                pic.attemptResize(QgsLayoutSize(width, width / ratio))
+                lay.addLayoutItem(pic)
+            else:
+                print("  !! insufficient space for legend picture", self.code)
         # notes: under the legend, or (if they do not fit) in a box in the lower right corner of the map
         if self.notes:
             y = max(66 + lh + 2, 219 - nh)

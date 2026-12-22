@@ -30,6 +30,14 @@ rok: "2026"
 #   nazov: rýchlostná cesta R6
 
 # muses:
+#   vetrolamy:                      # omit to skip windbreak design
+#     smer_vetra_deg: auto          # ERA5 via Open-Meteo or a number, e.g. 315 for wind from the NW
+#     mesiace_vetra: [3, 4, 5]      # auto only, omit to include the whole year
+#     sirka_m: 12                   # belt width
+#     rozstup_m: 400                # axis spacing within a continuous patch
+#     min_dlzka_m: 150              # minimum length per segment
+#     min_plocha_ha: 2              # contiguous exposed arable area after exclusions
+#     min_erozia: 2                 # 2 moderate, 3 strong, 4 extreme
 #   lesny_komplex:                  # largest forest complex as a RÚSES element; otherwise an MBc
 #     kod: RBk 8
 #     nazov: Forest complex ...

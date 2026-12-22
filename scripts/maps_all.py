@@ -6,11 +6,17 @@
 import sys, csv, json
 from layout import *
 import layout
+import windbreaks
 from qgis.PyQt.QtGui import QColor
 
-k = vlayer("katastre", subset="nazov = '%s'" % KU["nazov"].replace("'", "''"))
-for f in k.getFeatures():
-    layout.KU_KOD = f["kod"]
+k = vlayer("katastre")
+if k.isValid() and {"nazov", "kod"}.issubset(k.fields().names()):
+    for f in k.getFeatures():
+        if f["nazov"] == KU["nazov"] and f["kod"]:
+            layout.KU_KOD = f["kod"]
+            break
+else:
+    print("  katastre: using ku.kod from site configuration", layout.KU_KOD)
 SRC_BASE = "hranica obvodu PPÚ (zadanie), ZBGIS © ÚGKK SR, OpenStreetMap"
 RUSES = cfg("ruses.skratka", "RÚSES")
 RUSES_N = cfg("ruses.nazov", "")
@@ -303,25 +309,56 @@ def bum4b():
     s.render("B_UM_4b_vodna_erozia")
 
 # ------------------------------------------------------------------ B_UM-4c
-VE_TXT = {1: "žiadna až slabá erózia", 2: "stredná erózia", 3: "silná erózia"}
+def add_windbreaks(s, labels=False):
+    """Report the saved proposal, including when a map is redrawn without redesign."""
+    layer = vlayer("interakcne", "Navrhované vetrolamy (IP)", "stav = '%s'" % windbreaks.STATUS)
+    if not layer.isValid() or layer.featureCount() == 0:
+        return ""
+    # A 12 m belt is only 0.24 mm wide at 1:50,000. Keep a contrasting centre
+    # visible over both pale cropland and the darkest erosion class.
+    symbol = fill_sym("#13e5bc", "#003c45", 0.95)
+    inner = fill_sym("#13e5bc", "#13e5bc", 0.4)
+    symbol.appendSymbolLayer(inner.symbolLayer(0).clone())
+    single(layer, symbol)
+    if labels:
+        types = {f["typ"] for f in layer.getFeatures() if f["typ"]}
+        if len(types) == 1:
+            description = types.pop()
+            layer.setName("Navrhovaný " + description)
+            chart = os.path.join(TAB, "veterna_ruzica.svg")
+            if "ERA5" in description and os.path.isfile(chart):
+                s.legend_picture = (chart, 800 / 500)
+        label(layer, "kod", 7, "#004e55", True, placement=Qgis.LabelPlacement.OutsidePolygons, bold=True)
+        settings = layer.labeling().settings()
+        settings.dist = 1.5
+        settings.priority = 10
+        layer.setLabeling(QgsVectorLayerSimpleLabeling(settings))
+    s.add(layer)
+    length = sum(f["dlzka_m"] for f in layer.getFeatures()) / 1000
+    area = sum(f.geometry().area() for f in layer.getFeatures()) / 1e4
+    return "Návrh vetrolamov – počet %d, dĺžka %s km, výmera %s ha." % (layer.featureCount(), fnum(length, 2), fnum(area, 2))
+
 def bum4c():
     s = Sheet("B_UM-4c", "Intenzita veternej erózie podľa BPEJ")
     add_obvod(s); water(s, False)
+    wind_note = add_windbreaks(s, labels=True)
     v = clip("veterna_erozia", "Ohrozenosť pôdy veternou eróziou")
-    categorized(v, "Erozia", [(1, "žiadna až slabá erózia", fill_sym("#f6f1c7", "#9a9a9a", 0.1)),
-                              (2, "stredná erózia", fill_sym("#f5a54a", "#9a9a9a", 0.1)),
-                              (3, "silná erózia", fill_sym("#c0261c", "#9a9a9a", 0.1))])
+    colors = {1: "#f6f1c7", 2: "#f5a54a", 3: "#ed6146", 4: "#a21546"}
+    categorized(v, "Erozia", [(k, name, fill_sym(colors[k], "#9a9a9a", 0.1)) for k, name in windbreaks.EROSION.items()])
     label(v, "if($area > 30000, BPEJ, '')", 5.5, "#333333"); s.add(v)
     a = sum(f.geometry().area() for f in v.getFeatures()) / 1e4
     ac = area_by(v, "Erozia")
-    ohr = sum(x for k_, x in ac.items() if k_ in (2, 3))
+    ohr = sum(ac.get(k, 0) for k in (2, 3, 4))
     s.notes = NOTE("B_UM-4c", [
-        "Poľnohospodárska pôda v obvode (%s ha): %s." % (ha(a), "; ".join("%s %s ha" % (VE_TXT.get(k_, k_), ha(x)) for k_, x in sorted(ac.items()))),
-        ("Stredne až silne ohrozených %s ha – zvážiť vetrolamy (skript ich nenavrhuje," % ha(ohr)) if ohr > 1 else
-        "Veterná erózia nie je významná – vetrolamy sa nenavrhujú.",
-        "treba ich doplniť ručne)." if ohr > 1 else ""], ha=ha(a))
+        "Hodnotená pôda v obvode %s ha, z toho v triedach 2 až 4 spolu %s ha." % (ha(a), ha(ohr)),
+        "Stredná erózia %s ha, silná %s ha, extrémna %s ha." % tuple(ha(ac.get(k, 0)) for k in (2, 3, 4)),
+        wind_note or "V návrhu nie sú vyznačené vetrolamy.",
+        "Smer vetra a vhodnosť výsadby treba overiť v území." if ohr else ""], ha=ha(a))
     s.notes = [n for n in s.notes if n]
-    s.source = SRC("B_UM-4c", "NPPC–VÚPOP, Degradácia pôd – veterná erózia podľa BPEJ (portal.vupop.sk).")
+    s.source = SRC("B_UM-4c", "NPPC–VÚPOP, Degradácia pôd – veterná erózia podľa BPEJ (portal.vupop.sk)." +
+                   (" Vetrolamy – vlastný návrh podľa VM 1 a smeru vetra." if wind_note else ""))
+    if s.legend_picture:
+        s.source += " Vietor – vlastný výpočet z ERA5 (ECMWF), Open-Meteo.com, CC BY 4.0."
     s.render("B_UM_4c_veterna_erozia")
 
 # ------------------------------------------------------------------ B_UM-5
@@ -476,9 +513,12 @@ def vm3():
                              fill_sym("#ff8c00" if f["kod"].startswith("RBk") else "#ffd000", "#b35900", 0.4, 110 if f["sirka_m"] is None else 170,
                                       "solid" if "existuj" in f["stav"] else "f_diagonal")) for f in vlayer("biokoridory").getFeatures()])
     label(bk, "kod", 8.5, "#7a3d00", True, bold=True); add_if(s, bk)
-    ip = vlayer("interakcne", "Interakčné prvky", "stav <> 'navrhovaná aleja'")
-    categorized(ip, "stav", [("existujúci", "IP líniový – existujúca NDV (stromoradie, medza s drevinami)", fill_sym("#1a7a2a", "#1a7a2a", 0.3)),
-                             ("navrhovaný", "IP líniový – navrhovaný protierózny pás po vrstevnici (š. 10 m)", fill_sym("#7fff00", "#2e8b00", 0.5))])
+    wind_note = add_windbreaks(s)
+    ip = vlayer("interakcne", "Interakčné prvky", "stav IN ('existujúci','navrhovaný')")
+    kinds = {f["stav"] for f in ip.getFeatures()}
+    ip_styles = [("existujúci", "IP líniový – existujúca NDV (stromoradie, medza s drevinami)", fill_sym("#1a7a2a", "#1a7a2a", 0.3)),
+                 ("navrhovaný", "IP líniový – navrhovaný protierózny pás po vrstevnici (š. 10 m)", fill_sym("#7fff00", "#2e8b00", 0.5))]
+    categorized(ip, "stav", [style for style in ip_styles if style[0] in kinds])
     add_if(s, ip)
     al = vlayer("ip_osi", "IP líniový – navrhovaná aleja pozdĺž poľnej cesty (š. 6 m)", "stav = 'navrhovaná aleja'")
     single(al, line_sym("#006d2c", 0.7, "dash")); add_if(s, al)
@@ -500,9 +540,10 @@ def vm3():
     pv = {f["kod"]: f["vymera_ha"] for f in vlayer("ppv").getFeatures()}
     p0 = max(pv, key=pv.get) if pv else None
     s.notes = NOTE("VM 3", [
-        "Podklady: VM 1, B_UM-3, 4b, 5 – 7%s. Návrh vytvorený automaticky" % (", " + RUSES if cfg("ruses.skratka") else ""),
+        "Podklady: VM 1, B_UM-3, 4b, 4c, 5 – 7%s. Návrh vytvorený automaticky" % (", " + RUSES if cfg("ruses.skratka") else ""),
         "(scripts/build_design.py) – overiť a upraviť: %d MBc, %d biokoridorov," % (bc.featureCount(), bk.featureCount()),
         "%d protieróznych pásov po vrstevnici (%s km) na ornej pôde nad 7°." % (len(ips), ha(sum(f["dlzka_m"] for f in ips) / 1000)),
+        wind_note,
         ("Dreviny podľa PPV (%s): %s." % (p0, PP.get(p0, "")))[:110] if p0 else "",
         "Názvy MBc podľa OSM – overiť na ZM SR. Bilancia: tabulky/bilancia_prvkov_MUSES.csv."])
     s.notes = [n for n in s.notes if n]

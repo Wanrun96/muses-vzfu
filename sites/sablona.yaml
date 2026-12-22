@@ -30,6 +30,14 @@ rok: "2026"
 #   nazov: rýchlostná cesta R6
 
 # muses:
+#   vetrolamy:                      # vynechaj, ak nechceš navrhovať vetrolamy
+#     smer_vetra_deg: auto          # ERA5 cez Open-Meteo alebo číslo, napr. 315 pre vietor zo SZ
+#     mesiace_vetra: [3, 4, 5]      # len pre auto, bez tejto voľby sa hodnotí celý rok
+#     sirka_m: 12
+#     rozstup_m: 400
+#     min_dlzka_m: 150
+#     min_plocha_ha: 2              # súvislá plocha ohrozenej ornej pôdy po odpočítaní prekážok
+#     min_erozia: 2                 # 2 stredná, 3 silná, 4 extrémna
 #   lesny_komplex:                  # najväčší lesný masív ako prvok RÚSES (inak je to MBc)
 #     kod: RBk 8
 #     nazov: lesný komplex ...
