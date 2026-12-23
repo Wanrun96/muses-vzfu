@@ -7,7 +7,7 @@ import os
 import sys, csv, json
 from layout import *
 import windbreaks
-from common import processing
+from common import processing, raster_mask_layer
 from qgis.PyQt.QtGui import QColor
 
 SRC_BASE = "hranica obvodu PPÚ (zadanie), ZBGIS © ÚGKK SR, OpenStreetMap"
@@ -26,7 +26,7 @@ def clip(name, alias=None, subset=None):
 def rclip(path, name):
     out = os.path.join(RAST, name + "_clip.tif")
     if not os.path.exists(out):
-        processing.run("gdal:cliprasterbymasklayer", {"INPUT": path, "MASK": vlayer("obvod"), "NODATA": -9999,
+        processing.run("gdal:cliprasterbymasklayer", {"INPUT": path, "MASK": raster_mask_layer("obvod"), "NODATA": -9999,
                                                      "CROP_TO_CUTLINE": True, "KEEP_RESOLUTION": True, "OUTPUT": out})
     return out
 
@@ -187,6 +187,8 @@ def bum2():
         "Podľa veku prevláda: " + "; ".join("%s %s %%" % (k_, pct(100 * v / tot)) for k_, v in sorted(vek.items(), key=lambda x: -x[1])[:3] if k_ != "-") + ".",
         "Najväčšie jednotky: " + "; ".join(p.split(":")[0][:45] for p, _ in top) + ".",
         ("Zosuvy (z) zaberajú %s ha – nevhodné na rozorávanie a stavby." % ha(zos)) if zos > 0.05 else "Zosuvy (z) v obvode GM SR neuvádza."], zosuvy=ha(zos))
+    if g.featureCount() == 0:
+        s.notes = ["Geologická mapa nie je k dispozícii – služba ŠGÚDŠ neodpovedala pri sťahovaní. Doplniť po opätovnom spustení."]
     s.source = SRC("B_UM-2", "ŠGÚDŠ – Geologická mapa SR 1 : 50 000 (ags.geology.sk), hranica obvodu PPÚ.")
     s.render("B_UM_2_geologicke_pomery")
 
@@ -375,6 +377,8 @@ def bum5():
         "Prevládajú IG rajóny: " + "; ".join("%s – %s" % (k_, n.replace("\xa0", " ")[:40]) for (k_, n), _ in top) + ".",
         ("Zosuvné delúviá (Dz, %s ha) – nevhodné na rozorávanie a stavby." % ha(dz)) if dz > 0.05 else "Zosuvné delúviá (Dz) sa v obvode nevyskytujú.",
         "CHVO a PHO vodných zdrojov overiť (enviroportal, VÚVH)."], **d)
+    if ig.featureCount() == 0:
+        s.notes = ["IG a HG rajonizácia nie je k dispozícii – služba ŠGÚDŠ neodpovedala pri sťahovaní. Doplniť po opätovnom spustení."]
     s.source = SRC("B_UM-5", "ŠGÚDŠ – IG rajonizácia 1 : 50 000, Atlas krajiny SR – hydrogeologické rajóny (ags.geology.sk).")
     s.render("B_UM_5_IG_HG_pomery")
 
@@ -416,7 +420,9 @@ def bum7():
         ("lúky a pasienky", "lúky a pasienky (plochy so značkami trávnych porastov)", fill_sym("#b5de7a", "#5a8a2a", 0.15, 170)),
         ("orná pôda", "orná pôda (polia s parcelnými hranicami, bez značiek)", fill_sym("#f7e59a", "#8a8a8a", 0.15, 170)),
         ("zastavané plochy (domy, dvory)", LEG("hist_zastavane", "zastavané plochy (domy, dvory)"), fill_sym("#b78d7f", "#5a3a2a", 0.3, 230)),
-        ("vodné toky", LEG("hist_toky", "vodné toky"), fill_sym("#2b7bd6", "#2b7bd6", 0.1, 230))] if a.get(k, 0) > 0])
+        ("vodné toky", LEG("hist_toky", "vodné toky"), fill_sym("#2b7bd6", "#2b7bd6", 0.1, 230)),
+        ("nerozpoznané (šrafy, popis – bez čitateľných značiek)", "nerozpoznané (šrafy terénu, popis – značky nečitateľné)",
+         fill_sym("#7a4a8a", "#7a4a8a", 0.2, 200, "b_diagonal"))] if a.get(k, 0) > 0])
     label(hv, "if($area > 400000, kat, '')", 7, "#333333", True, italic=True)
     s.add(hv)
     h = wms("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1", "Podklad: III. vojenské mapovanie (1876 – 1884), v sivej škále")
@@ -426,13 +432,17 @@ def bum7():
     s.add(h)
     cur = vm1_areas()
     d = dict(orna=ha(a.get("orná pôda", 0)), les=ha(a.get("les", 0)), orna_dnes="%.0f" % cur.get(1, 0),
-             les_dnes="%.0f" % sum(cur.get(k_, 0) for k_ in (5, 6, 7)))
+             les_dnes="%.0f" % sum(cur.get(k_, 0) for k_ in (5, 6, 7)),
+             necit=ha(a.get("nerozpoznané (šrafy, popis – bez čitateľných značiek)", 0)))
     s.notes = NOTE("B_UM-7", [
         "Poloautomatická vektorizácia značiek III. VM (scripts/hist_detect.py): hranica lesa",
         "ide po rozsahu krúžkov, lúk po rozsahu trávnych značiek; plochy s parcelnými hranicami",
         "bez značiek = orná pôda. Orná pôda %s ha → %s ha, les %s ha → %s ha (s NDV)." % (d["orna"], d["orna_dnes"], d["les"], d["les_dnes"]),
+        ("Nerozpoznané %s ha: husté šrafy terénu alebo popis, značky sa nedajú odčítať – nezaradené, overiť na mape." % d["necit"])
+        if a.get("nerozpoznané (šrafy, popis – bez čitateľných značiek)", 0) > 0 else "",
         "Lúky sú minimálny rozsah (časť značiek splýva s vrstevnicami) – overiť na mape.",
         "Porovnanie: tabulky/B_UM7_historicke_vs_sucasne.csv."], **d)
+    s.notes = [n for n in s.notes if n]
     s.source = SRC("B_UM-7", "III. vojenské mapovanie © ÚGKK SR (WMS hm_III_vm), vlastná interpretácia; ZBGIS (súčasný stav).")
     s.render("B_UM_7_historicke_vyuzitie")
 
@@ -546,8 +556,11 @@ def vm3():
 MAPS = {"1": bum1, "2": bum2, "3a": bum3a, "3b": bum3b, "4a": bum4a, "4b": bum4b, "4c": bum4c, "5": bum5, "6": bum6, "7": bum7,
         "vm1": vm1, "vm2": vm2, "vm3": vm3}
 if __name__ == "__main__":
+    failed = []
     for a in (sys.argv[1:] or MAPS.keys()):
         try:
             MAPS[a]()
         except Exception as e:
-            import traceback; traceback.print_exc(); print("FAILED", a)
+            import traceback; traceback.print_exc(); print("FAILED", a); failed.append(a)
+    if failed:   # run.py must see that sheets are missing (before 12/2026 this exited 0)
+        print("FAILED sheets:", " ".join(failed)); sys.exit(1)

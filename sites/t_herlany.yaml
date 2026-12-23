@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Herľany – Slanské vrchy.
+# gejzír, vulkanity
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Herľany
+  kod: "816060"
+  obec: Herľany
+  okres: Košice-okolie
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_herlany
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

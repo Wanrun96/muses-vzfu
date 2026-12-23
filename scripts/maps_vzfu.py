@@ -49,7 +49,7 @@ def a3a():
     cols = ["#1a6b3a", "#2f8a4a", "#5aa35a", "#8cbf6a", "#bcd77a", "#e6e48a", "#f2cf7a", "#e3aa5f", "#c98648", "#a0603a", "#7a4a2a"]
     p = os.path.join(RAST, "dmr_bpv_10m_clip.tif")
     z = gdal.Open(p).ReadAsArray().astype(float); z = z[z > -9000]
-    step = cfg("mapy.hypsometria.krok") or next(x for x in (5, 10, 20, 25, 40, 50, 100, 200) if (z.max() - z.min()) / x <= 9)
+    step = cfg("mapy.hypsometria.krok") or next((x for x in (5, 10, 20, 25, 40, 50, 100, 200, 250, 500) if (z.max() - z.min()) / x <= 9), 500)
     v = cfg("mapy.hypsometria.od") or int(math.floor(z.min() / step) * step + step)
     br = [(v, cols[0], "< %d m" % v)]
     for c in cols[1:-1]:
@@ -433,9 +433,12 @@ MAPS = {"A3a": a3a, "A3b": a3b, "A5a": a5a, "A5b": a5b, "A6a": a6a, "A6b": a6b, 
         "C4a": lambda: a10("C_UM-4a", C, "C_UM_4a_ekologicke_a_krajinotvorne_pomery"), "C5a": c5a, "VYS": vysledna, "AG": geol}
 for k_ in COPIES: MAPS[k_] = (lambda kk: (lambda: copy(kk)))(k_)
 if __name__ == "__main__":
+    failed = []
     for a in (sys.argv[1:] or MAPS.keys()):
         try:
             MAPS[a]()
         except Exception as e:
-            import traceback; traceback.print_exc(); print("FAILED", a)
+            import traceback; traceback.print_exc(); print("FAILED", a); failed.append(a)
         layout.clear_sheet_overrides()
+    if failed:   # run.py must see that sheets are missing (before 12/2026 this exited 0)
+        print("FAILED sheets:", " ".join(failed)); sys.exit(1)

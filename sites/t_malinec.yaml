@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Málinec – Veporské vrchy.
+# vodná nádrž, rozsiahle lesy
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Málinec
+  kod: "835773"
+  obec: Málinec
+  okres: Poltár
+  kraj: Banskobystrický
+
+pracovny_priecinok: ../work/t_malinec
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

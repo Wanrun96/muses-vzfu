@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Pečovská Nová Ves – Spišsko-šarišské medzihorie.
+# údolie Torysy
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Pečovská Nová Ves
+  kod: "845876"
+  obec: Pečovská Nová Ves
+  okres: Sabinov
+  kraj: Prešovský
+
+pracovny_priecinok: ../work/t_pecovska_nova_ves
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

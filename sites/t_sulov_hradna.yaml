@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Súľov-Hradná – Súľovské vrchy.
+# zlepencové skalné mesto
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Súľov-Hradná
+  kod: "859583"
+  obec: Súľov-Hradná
+  okres: Bytča
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_sulov_hradna
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

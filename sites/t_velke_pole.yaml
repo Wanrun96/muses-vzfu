@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Veľké Pole – Pohronský Inovec.
+# vulkanická vrchovina, lazy
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Veľké Pole
+  kod: "868248"
+  obec: Veľké Pole
+  okres: Žarnovica
+  kraj: Banskobystrický
+
+pracovny_priecinok: ../work/t_velke_pole
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

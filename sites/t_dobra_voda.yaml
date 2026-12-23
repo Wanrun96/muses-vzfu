@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Dobrá Voda – Malé Karpaty.
+# krasová časť Malých Karpát, lesy, hrad
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Dobrá Voda
+  kod: "811220"
+  obec: Dobrá Voda
+  okres: Trnava
+  kraj: Trnavský
+
+pracovny_priecinok: ../work/t_dobra_voda
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

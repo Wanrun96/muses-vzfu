@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Pozdišovce – Východoslovenská pahorkatina.
+# pahorkatina, hrnčiarska obec
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Pozdišovce
+  kod: "849103"
+  obec: Pozdišovce
+  okres: Michalovce
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_pozdisovce
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

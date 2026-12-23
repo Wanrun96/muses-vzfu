@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Leles – Východoslovenská rovina.
+# nížina, odvodnenie, UA hranica
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Leles
+  kod: "831271"
+  obec: Leles
+  okres: Trebišov
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_leles
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

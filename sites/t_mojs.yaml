@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Mojš – Žilinská kotlina.
+# niva Váhu, vodné dielo
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Mojš
+  kod: "838187"
+  obec: Mojš
+  okres: Žilina
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_mojs
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

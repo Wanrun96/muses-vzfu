@@ -73,6 +73,14 @@ class TextRuleTests(unittest.TestCase):
         self.assertEqual(wrap_legend_label(""), "")
         self.assertIsNone(wrap_legend_label(None))
 
+    def test_legend_wrapping_is_idempotent(self):
+        # errors/E10: each render attempt wrapped the already wrapped name again
+        label = "Územie vylúčené z obvodu PPÚ (intravilán a enklávy, 0,0 ha)"
+        once = wrap_legend_label(label)
+        self.assertEqual(wrap_legend_label(once), once)
+        self.assertEqual(wrap_legend_label(wrap_legend_label(once)), once)
+        self.assertEqual(once.count("~"), 1)
+
     def test_box_wrapping_keeps_blank_lines(self):
         wrapped = wrap_to_box("first line\n\nsecond", 10, 9)
         self.assertEqual(wrapped.split("\n")[2], "")

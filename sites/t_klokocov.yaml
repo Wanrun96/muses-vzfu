@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Klokočov – Turzovská vrchovina.
+# flyš, kopanice, hranica CZ
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Klokočov
+  kod: "824551"
+  obec: Klokočov
+  okres: Čadca
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_klokocov
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

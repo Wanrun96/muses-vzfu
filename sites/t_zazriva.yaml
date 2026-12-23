@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Zázrivá – Oravská Magura.
+# kopanice, roztrúsené osídlenie
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Zázrivá
+  kod: "872806"
+  obec: Zázrivá
+  okres: Dolný Kubín
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_zazriva
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Nová Sedlica – Bukovské vrchy.
+# pralesy, PL/UA hranica
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Nová Sedlica
+  kod: "841871"
+  obec: Nová Sedlica
+  okres: Snina
+  kraj: Prešovský
+
+pracovny_priecinok: ../work/t_nova_sedlica
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

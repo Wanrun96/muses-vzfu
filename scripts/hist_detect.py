@@ -5,8 +5,8 @@
 #   open circle (Laubwald)            -> les        (round ring, w ~ h ~ 10 - 20 px, large hole)
 #   small "a"-shaped sign with a tail -> lúky a pasienky (ring with a tail: hole + elongated bbox)
 #   solid black blocks (houses)       -> zastavané (settlement, yards)
-# density surfaces (10 m grid) are thresholded, cleaned morphologically and polygonised; the rest of the obvod is arable
-# (blank parcels). Result is a raster mask `data/raster/hist_*.tif` and polygons used by build_hist.py.
+# density surfaces (10 m grid) are thresholded, cleaned morphologically and polygonised; wide areas densely covered by
+# hachures or lettering are class 4 "unreadable"; the rest of the obvod is arable (blank parcels). Result is a raster mask `data/raster/hist_*.tif` and polygons used by build_hist.py.
 import os, sys, json
 import numpy as np
 from PIL import Image
@@ -14,7 +14,7 @@ from scipy import ndimage as ndi
 from osgeo import gdal, osr
 
 sys.path.insert(0, os.path.dirname(__file__))
-from site_cfg import ROOT, RAW, RAST, BBOX
+from site_cfg import ROOT, RAW, RAST, BBOX, cfg
 X0, Y0, X1, Y1 = BBOX
 im = np.array(Image.open(os.path.join(RAW, "img", "hm3.jpg")).convert("L")).astype(np.uint8)
 H, W = im.shape; PX = (X1 - X0) / W
@@ -84,6 +84,19 @@ luky = clean((ds >= 2) & ~les, 6, 3, 120)           # >= 2 signs within 200 m, n
 zast = clean((dh >= 3) & ~les, 2, 1, 8)             # >= 3 houses within 80 m, not forest
 cls = np.zeros(les.shape, np.uint8)
 cls[luky] = 2; cls[les] = 1; cls[zast] = 3
+# Unreadable areas (class 4): where relief hachures, rock drawing or lettering cover the sheet, a missing sign says
+# nothing, so these cells must not default to arable land (errors/E11: mountains came out 95 % arable in 1880).
+# Measure: share of dark pixels in a 100 m window; dense areas that are also wide (opening removes roads, streams and
+# single lines) are unreadable. Calibrated 12/2026 on Bučany (7 % of the sheet), Žolná (47 %), Sebechleby (69 %),
+# Tatranská Javorina (94 %) with threshold 0.30 and opening 80 m.
+U_THR = float(cfg("historia.necitatelne_prah") or 0.30)
+U_OPEN_M = float(cfg("historia.necitatelne_otvorenie_m") or 80)
+win = max(3, int(round(100 / PX)))
+dens_dark = ndi.uniform_filter(dark.astype(np.float32), size=win)[::cell, ::cell][:cls.shape[0], :cls.shape[1]]
+unread = np.zeros(cls.shape, bool); unread[:dens_dark.shape[0], :dens_dark.shape[1]] = dens_dark > U_THR
+unread = ndi.binary_opening(unread, ndi.generate_binary_structure(2, 1), iterations=max(1, int(round(U_OPEN_M / (PX * cell)))))
+cls[unread & (cls == 0)] = 4
+print("unreadable share of the sheet %.2f (threshold %.2f, opening %d m)" % (unread.mean(), U_THR, U_OPEN_M))
 srs = osr.SpatialReference(); srs.ImportFromEPSG(5514)
 out = os.path.join(RAST, "hist_trieda.tif")
 ds_ = gdal.GetDriverByName("GTiff").Create(out, cls.shape[1], cls.shape[0], 1, gdal.GDT_Byte)
@@ -93,7 +106,7 @@ json.dump({"circles": circles, "coniferous": coniferous, "signs": signs, "houses
 # overlay for visual control
 rgb = np.stack([im] * 3, -1).copy()
 up = lambda m: np.kron(m, np.ones((cell, cell), bool))[:H, :W]
-for m, col in ((up(cls == 1), (40, 140, 40)), (up(cls == 2), (200, 200, 60)), (up(cls == 3), (200, 60, 60))):
+for m, col in ((up(cls == 1), (40, 140, 40)), (up(cls == 2), (200, 200, 60)), (up(cls == 3), (200, 60, 60)), (up(cls == 4), (200, 80, 200))):
     rgb[m] = (0.55 * rgb[m] + 0.45 * np.array(col)).astype(np.uint8)
 Image.fromarray(rgb).resize((1600, int(1600 * H / W))).save(os.path.join(RAW, "img", "hist_kontrola.png"))
 print("saved", out)

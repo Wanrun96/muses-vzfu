@@ -46,6 +46,16 @@ from .validation import LayoutValidator, validate_candidate
 _LOGGER = logging.getLogger(__name__)
 # Candidates tried when the best one fails final validation while rendering.
 MAX_RENDER_ATTEMPTS = 4
+# Further candidates tried, in rank order, when all of the best ones fail
+# (terrain batch 12/2026, errors/E10: the four best can be variants of one
+# panel, and a long legend then lost the whole sheet). Ordering the rest by
+# legend room instead picked templates with a tiny map; rank order is kept.
+MAX_FALLBACK_ATTEMPTS = 8
+
+
+def _render_order(candidates: Sequence[LayoutCandidate]) -> List[LayoutCandidate]:
+    """Ranked candidates to try: the best ones, then up to MAX_FALLBACK_ATTEMPTS more."""
+    return rank_candidates(candidates)[:MAX_RENDER_ATTEMPTS + MAX_FALLBACK_ATTEMPTS]
 
 
 @dataclass(frozen=True)
@@ -122,7 +132,7 @@ class LayoutEngine:
         attempt; every other attempt starts from a fresh layout.
         """
         failures: List[RejectedCandidate] = []
-        ranked = rank_candidates(plan.candidates)[:MAX_RENDER_ATTEMPTS]
+        ranked = _render_order(plan.candidates)
         for attempt, candidate in enumerate(ranked):
             use_first = attempt == 0 and first_session is not None
             session = first_session if use_first else self.renderer.start(context)

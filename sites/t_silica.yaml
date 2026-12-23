@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Silica – Slovenský kras.
+# krasová planina bez tokov
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Silica
+  kod: "855499"
+  obec: Silica
+  okres: Rožňava
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_silica
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

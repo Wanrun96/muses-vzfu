@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Štiavnické Bane – Štiavnické vrchy.
+# tajchy, banská krajina, UNESCO
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Štiavnické Bane
+  kod: "861197"
+  obec: Štiavnické Bane
+  okres: Banská Štiavnica
+  kraj: Banskobystrický
+
+pracovny_priecinok: ../work/t_stiavnicke_bane
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Poriadie – Myjavská pahorkatina.
+# kopanice, eroziou ohrozené svahy
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Poriadie
+  kod: "848590"
+  obec: Poriadie
+  okres: Myjava
+  kraj: Trenčiansky
+
+pracovny_priecinok: ../work/t_poriadie
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

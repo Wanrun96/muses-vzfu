@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Malá Tŕňa – Zemplínske vrchy.
+# tokajská vinohradnícka oblasť
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Malá Tŕňa
+  kod: "864765"
+  obec: Malá Tŕňa
+  okres: Trebišov
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_mala_trna
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

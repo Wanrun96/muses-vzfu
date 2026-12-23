@@ -377,3 +377,64 @@ The project remains MÚSES & VZFU in the current roadmap. After v1.0, additional
 ## 23. Instructions for AI coding agents
 
 Read `CONTRIBUTING.md` before editing. Inspect the repository and current branch, not just old conversation summaries. Implement the assigned task and report exact changes and evidence. Preserve scientific behavior during refactoring. Do not invent references, input data, measurements, execution results, tests or acceptance. State limitations honestly. Do not create a competing architecture, unnecessarily increase the number of modules, rewrite the repository in another language, or broaden the scope to full PPÚ without approval. Use Python/PyQGIS. The objective is maintainable, scientifically defensible, reproducible software and useful maps — not more code.
+
+## 24. Findings of the terrain batch, December 2026
+
+71 cadastral areas, about one per geomorphological unit (list and reasons: `TERRAIN_SITES.md`), were run one after
+another with `tools/terrain_batch.py` on QGIS 4.2.3 / Windows, 2026-12-15 17:26 to 2026-12-16 15:39. The ŠGÚDŠ
+geology service was down for the whole batch, so geology-dependent outputs (B_UM-2, B_UM-5, OP 4, IG-based PPV) are
+empty with a note on the sheet. Per-site statistics are in `work/_tests/<site>/stats.json` and `work/_tests/stats.csv`;
+the cross-site table is produced by `tools/terrain_compare.py` (`work/_tests/compare.csv`). Each problem has its own
+file in `errors/`.
+
+**Result:** 61 of 71 sites gave all 39 PDFs; 5 sites lost 1–3 sheets; 2 sites lost 9 sheets; 3 sites gave none.
+
+| Error | Problem | Sites | State on `test/terrain-batch` |
+|---|---|---|---|
+| E01 | `common.QGIS` missing, map scripts crash | all | fixed |
+| E02 | geology download fails silently, later steps crash | all | worked around (empty layers, sheet notes) |
+| E03 | DVRM05 URL of ÚGKK returns 404 | all | fixed (PROJ CDN fallback, shared cache) |
+| E04 | Qt5 enum in the layout engine under Qt6 | all | fixed |
+| E05 | DMR clip by obvod empty (cutline invalid in pixel space) | Žolná, Pečovská Nová Ves | fixed, verified on Žolná (39/39 PDF) |
+| E06 | conifer detection crashes without forest | Malý Čepčín | fixed |
+| E07 | hypsometry step for relief > 1800 m | Tatranská Javorina | fixed |
+| E08 | map scripts exit 0 with missing sheets | 5 sites | fixed |
+| E09 | Overpass outage loses the whole site | Hvozdnica, Stratená, Nová Bošáca (Klokočov) | partly fixed (longer retry) |
+| E10 | legend/notes overflow, sheet not rendered (notes gap counted without notes; label re-wrapped on every attempt) | Herľany, Lutiše, Zborov, Ždiar | fixed, verified on Herľany |
+| E11 | historical map: unrecognised area counted as arable | 33 mountain/forest sites | fixed ("nerozpoznané" class for hachured areas), verified on Žolná, Herľany |
+| E12 | historical map: arable remainder lost (GeometryCollection rejected silently) | 15 sites | fixed, verified on Žolná |
+| E13 | no biocentre in forest sites, RBc/NRBc never placed | 6 sites with 0 MBc; all sites for RBc | MBc fixed (MSPA core, `scripts/mspa.py`), verified on Herľany; RBc/NRBc **open** |
+| E14 | hon above 100 ha | Pliešovce | **open** (low) |
+
+### 24.1 What needs to be fixed, in order
+
+1. **Make failures visible (P0).** `run.py` must stop, or skip dependent steps, after a failed download or
+   preparation step (E02, E09); every script that can lose output must exit non-zero (E08 done for maps). The run
+   summary should list missing sheets and empty layers. A site with missing inputs must never end with "Hotovo."
+2. **Historical land use, B_UM-7 (P1, scientific).** E11 and E12 together made the historical table unusable on
+   48 of 68 sites. Both are fixed on this branch (unreadable hachured areas are a separate class; the arable
+   remainder is kept). Still needed: recognise forest under hachures (colour III. VM or II. VM), re-run all sites and
+   review the threshold on towns.
+3. **Layout (P4).** E10 is fixed (fit check without notes, idempotent label wrapping, more fallback candidates).
+   The fit check now uses the real legend width. Still: a regression test that renders one sheet twice in one
+   process and compares legend labels.
+4. **MÚSES in forest landscapes (P2, methodology).** E13: local biocentres inside the forest complex now come
+   from the MSPA core (`scripts/mspa.py`, port of miallib `mspa.c`; 50 m edge, 10 ha, at most 2). Still: check
+   against GuidosToolbox, prefer protected areas when choosing the core, use them as RBc/NRBc candidates.
+5. **Robust acquisition (P3).** E03, E09: every external URL needs a tested fallback or a clear error; drop or use
+   `osm_ele`; check the services once before a run (`tools/terrain_batch.py` does this for ÚGKK and VÚPOP).
+   Re-run Hvozdnica, Stratená and Nová Bošáca, and the whole batch once ŠGÚDŠ is back.
+6. **Geometry hygiene (P0/P1).** E05, E12: build the obvod once as a valid, slightly simplified geometry and use it for
+   all vector overlays and raster masks; check every overlay result for area loss.
+7. **Edge cases in the computation.** E06, E07, E14: empty selections, extreme relief and very large blocks need
+   explicit handling and a test each.
+8. **CI on QGIS 4.x.** E01 and E04 would have been caught by running the map step once in the `qgis/qgis:4.2.3`
+   image; add one small site (Mojš, ~7 min) as an end-to-end test that asserts 39 PDFs and a non-zero exit on failure.
+
+### 24.2 Observations that are not errors
+
+- Bpv offset (DVRM05) ranges from 37.5 m (Nová Sedlica, Čertižne) to 43.8 m (Chlaba); consistent with the quasigeoid.
+- KES changes by only +0.01 to +0.2 between the current and proposed state; expected for measures limited to
+  MÚSES elements and protective strips, but worth stating in the report.
+- VM 1 "ostatné plochy" above 15 % in Mojš (reservoir construction area) and Tatranská Javorina (rock and scree above
+  the tree line); check whether rock and dwarf pine should get their own VM 1 classes.

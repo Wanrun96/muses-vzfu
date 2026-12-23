@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Kamenec pod Vtáčnikom – Vtáčnik.
+# vulkanický masív, úpätie
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Kamenec pod Vtáčnikom
+  kod: "823261"
+  obec: Kamenec pod Vtáčnikom
+  okres: Prievidza
+  kraj: Trenčiansky
+
+pracovny_priecinok: ../work/t_kamenec_pod_vtacnikom
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Senné – Východoslovenská rovina.
+# rybníky, mokrade, vtáctvo
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Senné
+  kod: "855171"
+  obec: Senné
+  okres: Michalovce
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_senne
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

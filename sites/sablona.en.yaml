@@ -45,6 +45,11 @@ rok: "2026"
 #     - {nazov: Stream name, kod: RBk 5, pol_sirka: 20, stav: "regional hydric corridor, existing"}
 #     - {nazov: Another stream, kod: MBk 1, pol_sirka: 15}
 #   mbc_nazvy: {MBc 1: Locality name}   # names verified on ZM SR; otherwise OSM place names
+#   mspa:                           # biocentres inside the forest complex (MSPA core, E13)
+#     okraj_m: 50                   # forest edge width
+#     mbc_ha: 10                    # target area of one MBc
+#     max_mbc: 2                    # at most this many biocentres in the complex (0 = off)
+#     pixel_m: 5
 
 # vm1:
 #   nazvy: {3: "Sady, vinice a záhrady"}
@@ -58,6 +63,13 @@ rok: "2026"
 #   stupne: {1: 1, 2: 3, 5: 4}      # ecological stability degrees by VM 1 code, methodology table 4
 #   ihlicnany: true                 # conifer stands detected on orthophotos use S = 3
 #   ruses: {hodnota: 3.3, poznamka: "Municipal KES from RÚSES; a different method"}
+
+# vetrolamy:                        # arable land threatened by wind erosion (VÚPOP) → windbreaks as IP
+#   smer_vetra_deg: 315             # where the prevailing wind blows from, degrees from north (315 = NW)
+#   rozostup_m: 400                 # sheltered distance behind a windbreak (≈ 20 × stand height)
+#   sirka_m: 12
+#   min_trieda: 2                   # 2 moderate, 3 strong, 4 extreme erosion
+#   min_blok_ha: 5                  # smaller threatened parts of LPIS blocks are left out
 
 # vzfu:
 #   vvt_toky: [Stream name]         # water-management-significant streams; default: OSM rivers

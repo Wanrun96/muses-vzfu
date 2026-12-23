@@ -24,11 +24,16 @@ bright = (r + g + b) / 3
 k = 10
 def blk(a): return ndi.uniform_filter(a, size=k)
 mb = blk(bright); bg = blk(b / np.maximum(g, 1)); tex = blk(np.abs(bright - blk(bright)))
-v = mb[les]
-thr = np.percentile(v, 25)
-con = les & (mb < thr) & (bg > np.percentile(bg[les], 50))
-con = ndi.binary_opening(con, iterations=3); con = ndi.binary_closing(con, iterations=3) & les
-lab, n = ndi.label(con); sz = ndi.sum(con, lab, range(1, n + 1)); keep = np.zeros(n + 1, bool); keep[1:] = sz >= 0.5e4 / PX ** 2; con = keep[lab]
+if les.any():
+    v = mb[les]
+    thr = np.percentile(v, 25)
+    con = les & (mb < thr) & (bg > np.percentile(bg[les], 50))
+    con = ndi.binary_opening(con, iterations=3); con = ndi.binary_closing(con, iterations=3) & les
+    lab, n = ndi.label(con); sz = ndi.sum(con, lab, range(1, n + 1)); keep = np.zeros(n + 1, bool); keep[1:] = sz >= 0.5e4 / PX ** 2; con = keep[lab]
+else:
+    # no forest (VM 1 code 5) in the obvod, e.g. Malý Čepčín: nothing to classify
+    print("WARNING: no forest in obvod - conifer mask is empty")
+    con = np.zeros(les.shape, bool)
 # shadow check with aspect (expozicia_10m.tif: 1 = S ... 8 = SZ, classes N = 1, NE = 2, NW = 8)
 ex = gdal.Open(os.path.join(RAST, "expozicia_10m.tif")); eg = ex.GetGeoTransform(); ea = ex.ReadAsArray()
 yy, xx = np.nonzero(les)
@@ -37,7 +42,7 @@ ok = (ey >= 0) & (ey < ea.shape[0]) & (exx >= 0) & (exx < ea.shape[1])
 north = np.zeros(les.shape, bool); north[yy[ok], xx[ok]] = np.isin(ea[ey[ok], exx[ok]], [1, 2, 8])
 A = PX * PX / 1e4
 print("forest ha", round(les.sum() * A, 1), "conifer-like ha", round(con.sum() * A, 1),
-      "N-facing share: forest %.0f %%, conifer-like %.0f %%" % (100 * north[les].mean(), 100 * north[con].mean() if con.sum() else 0))
+      "N-facing share: forest %.0f %%, conifer-like %.0f %%" % (100 * north[les].mean() if les.any() else 0, 100 * north[con].mean() if con.sum() else 0))
 out = os.path.join(RAST, "ihlic_mask.tif")
 d = gdal.GetDriverByName("GTiff").Create(out, W, H, 1, gdal.GDT_Byte); d.SetGeoTransform((X0, PX, 0, Y1, 0, -PX)); d.SetProjection(srs.ExportToWkt())
 d.GetRasterBand(1).WriteArray(con.astype(np.uint8)); d.GetRasterBand(1).SetNoDataValue(0); d = None

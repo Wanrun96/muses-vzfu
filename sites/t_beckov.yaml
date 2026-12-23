@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Beckov – Považské podolie.
+# niva Váhu, hrad na bradle
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Beckov
+  kod: "802255"
+  obec: Beckov
+  okres: Nové Mesto nad Váhom
+  kraj: Trenčiansky
+
+pracovny_priecinok: ../work/t_beckov
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

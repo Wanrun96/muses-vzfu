@@ -55,6 +55,9 @@ class CheckTests(unittest.TestCase):
         self.assertFalse(check_legend_fit(70, 60, 10, legend).failed)
         self.assertTrue(check_legend_fit(70, 90, 10, legend).failed)
         self.assertTrue(check_legend_fit(81, 10, 0, legend).failed)
+        # no notes in the panel: a legend exactly as tall as the panel fits (errors/E10)
+        self.assertFalse(check_legend_fit(70, legend.height, 0, legend).failed)
+        self.assertTrue(check_legend_fit(70, legend.height + 1, 0, legend).failed)
 
     def test_minimum_font(self):
         self.assertFalse(check_minimum_font(8, 7).failed)

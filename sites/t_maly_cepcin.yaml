@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Malý Čepčín – Turčianska kotlina.
+# kotlina, orná pôda
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Malý Čepčín
+  kod: "835846"
+  obec: Malý Čepčín
+  okres: Turčianske Teplice
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_maly_cepcin
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

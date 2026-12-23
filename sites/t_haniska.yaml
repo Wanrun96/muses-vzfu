@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Haniska – Košická kotlina.
+# kotlina pri hutiach US Steel
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Haniska
+  kod: "815691"
+  obec: Haniska
+  okres: Košice-okolie
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_haniska
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

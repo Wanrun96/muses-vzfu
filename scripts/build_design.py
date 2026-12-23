@@ -19,16 +19,18 @@ import os
 from dataclasses import dataclass
 
 import numpy as np
-from osgeo import gdal, ogr
+from osgeo import gdal, ogr, osr
+from scipy import ndimage as ndi
 
 # common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
 from common import CRS, GPKG, KU, RAST, RAW, ROOT, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, ppv_rules, save
 from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 import windbreaks
+from mspa import CORE, mspa
 from wind_chart import bearings, write_report
 
 import processing
-from qgis.core import QgsBearingUtils, QgsGeometry, QgsProject, QgsVectorLayer, QgsWkbTypes
+from qgis.core import QgsBearingUtils, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer, QgsWkbTypes
 
 
 # ------------------------------------------------------------ parameters of the current design rules
@@ -86,7 +88,7 @@ def polygonize_mask(mask, dmr_ds):
     raster.SetProjection(dmr_ds.GetProjection())
     raster.GetRasterBand(1).WriteArray(mask.astype(np.uint8))
 
-    vectors = ogr.GetDriverByName("Memory").CreateDataSource("")
+    vectors = vector_memory_source()
     polygons = vectors.CreateLayer("", raster.GetSpatialRef(), ogr.wkbPolygon)
     polygons.CreateField(ogr.FieldDefn("v", ogr.OFTInteger))
     gdal.Polygonize(raster.GetRasterBand(1), None, polygons, 0)
@@ -347,26 +349,153 @@ def biocentre_description(patch, limestone):
     return "lesík a NDV (dub, hrab, buk), lesné lemy"
 
 
-def add_biocentres(biocentres, patches, obvod, limestone, toponym):
-    """Local biocentres MBc 1, 2, ... from the forest patches; patches < 3 ha are widened on open land.
+def vector_memory_source():
+    """In-memory OGR data source: the MEM driver (GDAL >= 3.11), otherwise the older Memory driver."""
+    driver = ogr.GetDriverByName("MEM")
+    if driver is None or driver.GetMetadataItem("DCAP_VECTOR") != "YES":
+        driver = ogr.GetDriverByName("Memory")
+    return driver.CreateDataSource("")
+
+
+def raster_of(geometry, extent, pixel):
+    """Boolean array of ``geometry`` on a grid of ``pixel`` metres over ``extent`` (QgsRectangle), with its
+    geotransform."""
+    width = max(int(np.ceil(extent.width() / pixel)), 1)
+    height = max(int(np.ceil(extent.height() / pixel)), 1)
+    transform = (extent.xMinimum(), pixel, 0, extent.yMaximum(), 0, -pixel)
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(5514)
+    raster = gdal.GetDriverByName("MEM").Create("", width, height, 1, gdal.GDT_Byte)
+    raster.SetGeoTransform(transform)
+    raster.SetProjection(srs.ExportToWkt())
+    if not geometry.isEmpty():
+        source = vector_memory_source()
+        layer = source.CreateLayer("g", srs, ogr.wkbMultiPolygon)
+        feature = ogr.Feature(layer.GetLayerDefn())
+        feature.SetGeometry(ogr.CreateGeometryFromWkb(bytes(geometry.asWkb())))
+        layer.CreateFeature(feature)
+        gdal.RasterizeLayer(raster, [1], layer, burn_values=[1])
+    return raster.ReadAsArray().astype(bool), transform
+
+
+def polygon_of(mask, transform):
+    """QgsGeometry of the True pixels of ``mask``."""
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(5514)
+    raster = gdal.GetDriverByName("MEM").Create("", mask.shape[1], mask.shape[0], 1, gdal.GDT_Byte)
+    raster.SetGeoTransform(transform)
+    raster.GetRasterBand(1).WriteArray(mask.astype(np.uint8))
+    source = vector_memory_source()
+    layer = source.CreateLayer("p", srs, ogr.wkbPolygon)
+    layer.CreateField(ogr.FieldDefn("v", ogr.OFTInteger))
+    band = raster.GetRasterBand(1)
+    gdal.Polygonize(band, band, layer, 0)
+    parts = []
+    for feature in layer:
+        part = QgsGeometry()
+        part.fromWkb(feature.GetGeometryRef().ExportToWkb())
+        parts.append(part)
+    return union_geometries(parts)
+
+
+def deepest_part(component, depth, target_pixels):
+    """The connected part of ``component`` farthest from the forest edge with at least ``target_pixels`` pixels.
+
+    The depth threshold is lowered (binary search over the depth values) until the part around the deepest
+    pixel is large enough; the whole component when it is smaller than the target.
+    """
+    if component.sum() <= target_pixels:
+        return component
+    seed = np.unravel_index(np.argmax(np.where(component, depth, -1)), depth.shape)
+    levels = np.unique(depth[component])[::-1]          # deepest first
+    structure = ndi.generate_binary_structure(2, 2)
+
+    def part_at(level):
+        labels, _ = ndi.label(component & (depth >= level), structure)
+        return labels == labels[seed]
+
+    low, high = 0, len(levels) - 1
+    while low < high:
+        middle = (low + high) // 2
+        if part_at(levels[middle]).sum() >= target_pixels:
+            high = middle
+        else:
+            low = middle + 1
+    return part_at(levels[low])
+
+
+def forest_core_biocentres(complex_patch, obvod):
+    """Local biocentres inside the regional forest complex: the deepest parts of its MSPA cores (E13).
+
+    Forest and NDV (VM1 5, 6) are rasterised at muses.mspa.pixel_m (5 m); MSPA with an edge width of
+    muses.mspa.okraj_m (50 m) gives the core, i.e. forest farther than the edge width from any non-forest
+    land. The largest core components inside the obvod (at most muses.mspa.max_mbc, default 2, each at least
+    3 ha) give one biocentre each: the part of the core farthest from the forest edge with muses.mspa.mbc_ha
+    (default 10 ha). Returns a list of (geometry, state, description).
+    """
+    pixel = float(cfg("muses.mspa.pixel_m", 5))
+    edge_m = float(cfg("muses.mspa.okraj_m", 50))
+    target_ha = float(cfg("muses.mspa.mbc_ha", 10))
+    max_count = int(cfg("muses.mspa.max_mbc", 2))
+    if max_count <= 0:
+        return []
+
+    extent = complex_patch.boundingBox().buffered(3 * edge_m)
+    region = QgsGeometry.fromRect(extent)
+    forest = vm1_union(5, 6).simplify(FOREST_SIMPLIFY_M).buffer(0, 2).intersection(region)
+    forest_mask, transform = raster_of(forest, extent, pixel)
+    inside, _ = raster_of(complex_patch.intersection(obvod), extent, pixel)
+
+    edge_width = max(int(round(edge_m / pixel)), 1)
+    classes = mspa(forest_mask, edge_width=edge_width, connectivity=8)
+    core = (classes == CORE) & inside
+    depth = ndi.distance_transform_edt(forest_mask)
+    labels, count = ndi.label(core, ndi.generate_binary_structure(2, 2))
+    if count == 0:
+        return []
+    sizes = ndi.sum(core, labels, range(1, count + 1))
+    pixel_area = pixel * pixel
+    order = [index + 1 for index in np.argsort(-sizes) if sizes[index] * pixel_area >= MIN_BIOCENTRE_M2]
+
+    result = []
+    for index in order[:max_count]:
+        part = deepest_part(labels == index, depth, int(round(target_ha * 1e4 / pixel_area)))
+        geometry = polygon_of(part, transform).simplify(pixel).buffer(0, 2).intersection(obvod)
+        if geometry.area() < MIN_BIOCENTRE_M2:
+            continue
+        # stav must be one of the two values the map legends categorise on (maps_all.vm3)
+        state = "existujúce – funkčné"
+        description = ("lesný porast vo vnútri lesného komplexu, viac ako %d m od okraja lesa (jadro MSPA);"
+                       " vymedzenie overiť v PSL/LHP" % edge_m)
+        result.append((geometry, state, description))
+    print("MSPA forest complex: core %.1f ha in %d parts, biocentres %s"
+          % (core.sum() * pixel_area / 1e4, count, [round(g.area() / 1e4, 1) for g, _, _ in result]))
+    return result
+
+
+def add_biocentres(biocentres, core_biocentres, patches, obvod, limestone, toponym):
+    """Local biocentres MBc 1, 2, ...: first those inside the forest complex (``core_biocentres``, from
+    forest_core_biocentres), then the other forest patches; patches < 3 ha are widened on open land.
 
     Names: sites/*.yaml (muses.mbc_nazvy, checked on ZM SR 1 : 10 000), otherwise the nearest OSM locality.
     """
     open_land = vm1_union(1, 2, 3, 18).intersection(obvod)      # arable, TTP, gardens, other
     name_overrides = cfg("muses.mbc_nazvy") or {}
-    for number, patch in enumerate(patches, 1):
-        code = "MBc %d" % number
+    candidates = [(geometry, geometry, state, description) for geometry, state, description in core_biocentres]
+    for patch in patches:
         if patch.area() < MIN_BIOCENTRE_M2:
             geometry = widen_to_minimum_size(patch, open_land)
             state = "existujúce – čiastočne funkčné, navrhované rozšírenie na 3 ha"
         else:
             geometry = patch
             state = "existujúce – funkčné"
+        candidates.append((patch, geometry, state, biocentre_description(patch, limestone)))
+    for number, (patch, geometry, state, description) in enumerate(candidates, 1):
+        code = "MBc %d" % number
         # toponym() runs even for an overridden name: it advances the counter of repeated names
         osm_name = toponym(patch, "lokalita %d" % number)
         name = name_overrides.get(code, osm_name)
-        add_feature(biocentres, geometry, [code, name, state, geometry.area() / 1e4,
-                                           biocentre_description(patch, limestone)])
+        add_feature(biocentres, geometry, [code, name, state, geometry.area() / 1e4, description])
 
 
 # ------------------------------------------------------------ stage 4: streams – hydric biocorridors
@@ -470,11 +599,15 @@ def build_biocentres_and_biocorridors(obvod, limestone, toponym, ruses_abbr):
     patches = forest_patches(obvod)
     largest_patch = patches[0] if patches else None
     complex_settings = forest_complex_settings(largest_patch, ruses_abbr)
+    core_biocentres = []
     if complex_settings and patches:
         add_forest_complex(biocorridors, patches[0], complex_settings, ruses_abbr)
+        core_biocentres = forest_core_biocentres(patches[0], obvod)
         patches = patches[1:]
-    add_biocentres(biocentres, patches, obvod, limestone, toponym)
+    add_biocentres(biocentres, core_biocentres, patches, obvod, limestone, toponym)
     print("biocentres", [(f["kod"], f["nazov"], round(f["vymera_ha"], 1)) for f in biocentres.getFeatures()])
+    if biocentres.featureCount() == 0:
+        print("WARNING: no local biocentre – doplniť biocentrum (E13); the MÚSES has no biocentre")
 
     osm_water = gpkg_layer("osm_water_l")
     corridors = named_stream_corridors(obvod, osm_water)
@@ -578,8 +711,151 @@ def add_field_road_alleys(ip, axes, obvod, muses_elements, number):
     return number
 
 
+@dataclass
+class WindbreakRules:
+    """Parameters of the windbreak design (site config ``vetrolamy``)."""
+    wind_azimuth: float     # direction the prevailing wind blows from, degrees clockwise from north
+    spacing: float          # distance behind a windbreak it protects, about 20 tree heights (m)
+    width: float            # width of the windbreak strip (m)
+    min_class: int          # lowest VÚPOP wind erosion class that needs protection (2 stredná, 3 silná, 4 extrémna)
+    min_block_m2: float     # threatened arable part of an LPIS block smaller than this is left out
+
+
+def windbreak_rules():
+    return WindbreakRules(float(cfg("vetrolamy.smer_vetra_deg", 315)), float(cfg("vetrolamy.rozostup_m", 400)),
+                          float(cfg("vetrolamy.sirka_m", 12)), int(cfg("vetrolamy.min_trieda", 2)),
+                          float(cfg("vetrolamy.min_blok_ha", 5)) * 1e4)
+
+
+class WindFrame:
+    """Rotated frame in which y grows against the wind (upwind) and x runs along the windbreaks."""
+
+    def __init__(self, azimuth, centre):
+        self.azimuth = azimuth
+        self.centre = centre
+
+    def to_frame(self, geometry):
+        rotated = QgsGeometry(geometry)
+        rotated.rotate(-self.azimuth, self.centre)    # QGIS rotates clockwise: the upwind azimuth turns to north
+        return rotated
+
+    def from_frame(self, geometry):
+        rotated = QgsGeometry(geometry)
+        rotated.rotate(self.azimuth, self.centre)
+        return rotated
+
+
+def wind_threatened_blocks(arable, rules):
+    """Arable land in classes >= rules.min_class of veterna_erozia, split by LPIS blocks (large parts only)."""
+    threatened = union_geometries([feature.geometry() for feature in gpkg_layer("veterna_erozia").getFeatures()
+                                   if (feature["Erozia"] or 0) >= rules.min_class]).intersection(arable)
+    if threatened.isEmpty():
+        return []
+    blocks = []
+    for lpis_block in gpkg_layer("lpis").getFeatures():
+        geometry = lpis_block.geometry()
+        if not geometry.intersects(threatened):
+            continue
+        blocks += [part for part in geometry_parts(geometry.intersection(threatened))
+                   if part.type() == QgsWkbTypes.PolygonGeometry and part.area() >= rules.min_block_m2]
+    if not blocks:    # LPIS does not cover the arable land: use the threatened parts themselves
+        blocks = [part for part in geometry_parts(threatened) if part.area() >= rules.min_block_m2]
+    return blocks
+
+
+def windbreak_line(block, y, inset):
+    """Longest piece of the line y = const (frame coordinates) inside the block shrunk by ``inset``."""
+    box = block.boundingBox()
+    line = QgsGeometry.fromPolylineXY([QgsPointXY(box.xMinimum() - 10, y), QgsPointXY(box.xMaximum() + 10, y)])
+    pieces = [piece for piece in geometry_parts(line.intersection(block.buffer(-inset, 2)))
+              if piece.type() == QgsWkbTypes.LineGeometry]
+    return max(pieces, key=lambda piece: piece.length(), default=None)
+
+
+def existing_wind_barriers(block, barriers):
+    """Frame y of the barriers that shelter the block: aligned with the windbreaks and spanning half its width.
+
+    ``barriers``: parts in frame coordinates (forest, linear NDV, MÚSES elements, IP proposed so far).
+    """
+    box = block.boundingBox()
+    reach = block.buffer(30, 2)
+    found = []
+    for part in barriers:
+        if not part.boundingBox().intersects(reach.boundingBox()) or not part.intersects(reach):
+            continue
+        piece = part.intersection(reach).boundingBox()
+        if piece.width() >= max(100, 0.5 * box.width()) and piece.width() >= 2.5 * piece.height():
+            found.append(piece.center().y())
+    return sorted(found, reverse=True)
+
+
+def windbreak_positions(block, sheltering, rules, inset):
+    """Frame y of new windbreaks so that every point of the block has a barrier upwind within rules.spacing.
+
+    Greedy from the upwind edge: an existing barrier is used when it still shelters the next unsheltered
+    point (``need``); otherwise a windbreak is placed at ``need``, moved downwind in 10 m steps until its line
+    is at least 150 m long. A strip of up to 20 % of the spacing at the downwind edge is left as it is.
+    """
+    box = block.boundingBox()
+    tolerance = 0.15 * rules.spacing
+    need = box.yMaximum()
+    positions = []
+    while need > box.yMinimum() + 0.2 * rules.spacing:
+        usable = [y for y in sheltering if need - tolerance <= y < need + rules.spacing - 1e-6]
+        if usable:
+            need = min(usable) - rules.spacing
+            continue
+        y = min(need, box.yMaximum() - inset)
+        line = windbreak_line(block, y, inset)
+        while (line is None or line.length() < 150) and y > need - 0.3 * rules.spacing:
+            y -= 10
+            line = windbreak_line(block, y, inset)
+        if line is not None and line.length() >= 150:
+            positions.append((y, line))
+        need = y - rules.spacing
+    return positions
+
+
+def add_lpis_windbreaks(ip, axes, obvod, muses_elements, arable, number):
+    """Proposed windbreaks (IP) on arable land threatened by wind erosion (veterna_erozia, VÚPOP).
+
+    Windbreaks run across the prevailing wind (vetrolamy.smer_vetra_deg, default NW) every
+    vetrolamy.rozostup_m (default 400 m, about 20 heights of a 20 m tree belt), the first at the upwind edge of
+    each LPIS block. Forest, linear NDV, MÚSES elements and the IP proposed so far count as barriers when they
+    run across the wind. Returns the next free IP number.
+    """
+    rules = windbreak_rules()
+    if not (0 < rules.width < rules.spacing and 0 <= rules.wind_azimuth < 360
+            and rules.min_class in (2, 3, 4) and rules.min_block_m2 >= 0):
+        raise ValueError("Invalid LPIS windbreak settings")
+    blocks = wind_threatened_blocks(arable, rules)
+    if not blocks:
+        print("windbreaks: no arable land threatened by wind erosion (class >= %d)" % rules.min_class)
+        return number
+    frame = WindFrame(rules.wind_azimuth, obvod.centroid().asPoint())
+    barrier_sources = [vm1_union(5, 6, 7), muses_elements] + [feature.geometry() for feature in ip.getFeatures()]
+    barriers = [frame.to_frame(part) for source in barrier_sources for part in geometry_parts(source)]
+    avoid = muses_elements.buffer(5, 2)
+    inset = rules.width / 2 + 1
+    for block in sorted(blocks, key=lambda block: -block.area()):
+        block_in_frame = frame.to_frame(block)
+        for _, line in windbreak_positions(block_in_frame, existing_wind_barriers(block_in_frame, barriers), rules, inset):
+            axis = frame.from_frame(line).difference(avoid)
+            for part in geometry_parts(axis):
+                if part.type() != QgsWkbTypes.LineGeometry or part.length() < 150:
+                    continue
+                strip = part.buffer(rules.width / 2, 2).intersection(obvod)
+                add_feature(ip, strip, ["IP %d" % number,
+                                        "líniový – navrhovaný vetrolam kolmo na prevládajúci vietor "
+                                        "(stromy a kry, š. %g m)" % rules.width,
+                                        "navrhovaný vetrolam", strip.area() / 1e4, part.length()])
+                add_feature(axes, part, ["IP %d" % number, "navrhovaný vetrolam", part.length()])
+                number += 1
+    return number
+
+
 def build_interaction_elements(obvod, muses_elements, bpv_array, dmr_ds):
-    """Layers interakcne and ip_osi: existing hedgerows, contour strips and alleys, numbered IP 1, 2, ...
+    """Layers interakcne and ip_osi: existing hedgerows, contour strips, alleys and windbreaks, numbered IP 1, 2, ...
 
     ``muses_elements``: union of biocentres and biocorridors; new elements are not placed on them.
     Keep the layers in memory until the measures and optional windbreaks have been placed.
@@ -746,6 +1022,9 @@ def write_muses_balance(biocentres, biocorridors, ip, measures):
 # ------------------------------------------------------------ pipeline
 def main():
     obvod = next(gpkg_layer("obvod").getFeatures()).geometry()
+    legacy = cfg("vetrolamy")
+    if legacy is not None and cfg("muses.vetrolamy") is not None:
+        raise ValueError("Configure only one windbreak method: muses.vetrolamy or vetrolamy")
     wind, rose = windbreaks.resolve(cfg("muses.vetrolamy"), obvod, CRS, RAW)
     if rose:
         print("ERA5 wind axis %s, P90 %.2f m/s, R2 %.3f, belt %.2f°" % (
@@ -769,6 +1048,10 @@ def main():
     measures = build_measures(obvod, muses_elements, stream_lines, ip, arable, arable_steep, road, proposed_ref)
     if wind:
         add_windbreaks(ip, axes, number, obvod, arable, muses_elements, measures, power_lines, road, wind, rose)
+    elif legacy is not None and legacy is not False:
+        if not isinstance(legacy, dict):
+            raise ValueError("vetrolamy must be a mapping")
+        add_lpis_windbreaks(ip, axes, obvod, muses_elements, arable, number)
     save(axes, "ip_osi")
     save(ip, "interakcne")
     if rose:

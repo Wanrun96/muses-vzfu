@@ -84,9 +84,10 @@ def build_obvod_layers(
     boundary = source.vector("obvod", "Hranica obvodu PPÚ")
     boundary.setRenderer(QgsSingleSymbolRenderer(_boundary_outline()))
     excluded = source.vector("vylucene", "x")
+    excluded_ha = _area_ha(excluded)
     excluded.setName(
         "Územie vylúčené z obvodu PPÚ (intravilán a enklávy, %s ha)"
-        % format_number(_area_ha(excluded))
+        % format_number(excluded_ha)
     )
     single(excluded, fill_sym("#ffffff", BOUNDARY_COLOR, 0.3))
     label(
@@ -103,4 +104,6 @@ def build_obvod_layers(
     )
     parts.setRenderer(QgsSingleSymbolRenderer(_boundary_outline()))
     label(parts, "'časť obvodu PPÚ'", 6.5, "#b00000", True, italic=True)
-    return [parts, boundary, excluded] if parts.featureCount() else [boundary, excluded]
+    layers = [parts, boundary, excluded] if parts.featureCount() else [boundary, excluded]
+    # nothing excluded (shown as "0,0 ha" before 12/2026): no legend item for it
+    return [layer for layer in layers if layer is not excluded or excluded_ha >= 0.05]

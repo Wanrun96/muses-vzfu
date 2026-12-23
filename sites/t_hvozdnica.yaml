@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Hvozdnica – Javorníky.
+# kopanice Javorníkov
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Hvozdnica
+  kod: "820598"
+  obec: Hvozdnica
+  okres: Bytča
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_hvozdnica
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

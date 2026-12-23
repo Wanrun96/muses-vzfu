@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Lutiše – Kysucká vrchovina.
+# horská obec, pasienky
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Lutiše
+  kod: "834319"
+  obec: Lutiše
+  okres: Žilina
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_lutise
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"
