@@ -29,6 +29,7 @@ from layout_engine.geometry.placement import (  # noqa: E402
     inset_request,
     map_decorations,
     north_arrow_request,
+    overview_panel,
     place_decorations,
     scale_bar_request,
 )
@@ -205,6 +206,26 @@ class PlacementTests(unittest.TestCase):
         protection = check_content_protection(placed.values())
         self.assertEqual(protection.status, CheckStatus.PASSED)
         self.assertIn("least possible", protection.details[0])
+
+    def test_spare_panel_space_keeps_overview_content_clear(self):
+        occupied = grid(self.FRAME, [self.FRAME])
+        placed = place_decorations(self.FRAME, self.requests(), occupied)
+        space = Rect(302, 151, 92, 81)
+        moved = overview_panel(placed, space, 2.0)
+        for item in moved.values():
+            self.assertEqual(item.container, "panel")
+            self.assertTrue(space.contains(item.rect))
+            self.assertGreater(item.default_share, 0)
+            self.assertEqual(item.occupied_share, 0)
+            for other in moved.values():
+                if other.name != item.name:
+                    self.assertFalse(item.rect.overlaps(other.rect))
+        self.assertEqual(moved["inset_map"].rect.height, 30)
+        self.assertFalse(check_content_protection(moved.values()).details)
+        for small in (Rect(302, 151, 70, 90), Rect(302, 151, 95, 55)):
+            self.assertEqual(overview_panel(placed, small, 2.0), placed)
+        free = place_decorations(self.FRAME, self.requests())
+        self.assertEqual(overview_panel(free, space, 2.0), free)
 
     def test_grid_shares_and_dilation(self):
         content = grid(Rect(0, 0, 10, 10), [Rect(0, 0, 5, 5)])

@@ -11,7 +11,7 @@ uncovers thematic content.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, Optional, Sequence, Tuple
 
 from ..models import Rect
@@ -77,6 +77,7 @@ class PlacedDecoration:
     occupied_share: float
     default_share: float
     free_position_available: bool
+    container: str = "map"
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,55 @@ def place_decorations(
             ),
         )
     return placed
+
+
+def overview_panel(
+    placed: Dict[str, PlacedDecoration], space: Rect, inset_ratio: float
+) -> Dict[str, PlacedDecoration]:
+    """Keep the overview clear if the entire locator group fits below the notes.
+
+    The locator and arrow form one centred row, the scale bar another.
+    Preserve the original placement if all anchors were free or the panel
+    cannot take the group at its measured size.
+    """
+    group = ("inset_map", "north_arrow", "scale_bar")
+    if inset_ratio <= 0 or not all(name in placed for name in group):
+        return placed
+    if all(placed[name].occupied_share <= FREE_SHARE for name in group):
+        return placed
+    inset, north, bar = (placed[name].rect for name in group)
+    gap = 2 * DECORATION_GAP_MM
+    width = min(inset.width, inset.height * inset_ratio)
+    height = width / inset_ratio
+    row_width = width + gap + north.width
+    row_height = max(height, north.height)
+    block_height = row_height + gap + bar.height
+    if max(row_width, bar.width) > space.width or block_height + 2 * gap > space.height:
+        return placed
+    left = space.x + (space.width - row_width) / 2
+    top = space.y + (space.height - block_height) / 2
+    boxes = (
+        Rect(left, top + (row_height - height) / 2, width, height),
+        Rect(
+            left + width + gap,
+            top + (row_height - north.height) / 2,
+            north.width,
+            north.height,
+        ),
+        Rect(
+            space.x + (space.width - bar.width) / 2,
+            top + row_height + gap,
+            bar.width,
+            bar.height,
+        ),
+    )
+    result = placed.copy()
+    for name, box in zip(group, boxes):
+        result[name] = replace(
+            placed[name], rect=box, anchor="panel", occupied_share=0.0,
+            free_position_available=True, container="panel",
+        )
+    return result
 
 
 def north_arrow_request() -> DecorationRequest:

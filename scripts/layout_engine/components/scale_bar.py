@@ -69,5 +69,6 @@ class ScaleBarComponent:
         session.factory.label(
             TextBlock(scale_label(scale), placement.label, LABEL_FONT_SIZE, bold=True)
         )
-        session.built.place(self.name, placement.background, "map")
+        container = session.built.decorations[self.name].container
+        session.built.place(self.name, placement.background, container)
         session.built.record(self.name)

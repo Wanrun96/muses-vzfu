@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
-"""Optional locator inset map inside the main map frame."""
+"""Optional locator inset map on the map frame or in the information panel."""
 
 from __future__ import annotations
 
@@ -29,5 +29,6 @@ class InsetMapComponent:
         item.setFrameEnabled(True)
         item.setBackgroundColor(QColor("#ffffff"))
         session.factory.add(item)
-        session.built.place(self.name, placement, "map")
+        container = session.built.decorations[self.name].container
+        session.built.place(self.name, placement, container)
         session.built.record(self.name)

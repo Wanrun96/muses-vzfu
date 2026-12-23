@@ -34,6 +34,7 @@ from ..geometry.placement import (
     inset_request,
     north_arrow_request,
     notes_request,
+    overview_panel,
     place_decorations,
     scale_bar_layout,
     scale_bar_request,
@@ -41,7 +42,7 @@ from ..geometry.placement import (
 from ..geometry.atlas import AtlasTile
 from ..geometry.scale import scale_bar_spec
 from ..models import CheckResult, CheckStatus, ContentMeasurement, LayoutCandidate
-from ..models import TypographyConfig
+from ..models import Rect, TypographyConfig
 from ..styling.labels import label
 from ..styling.symbols import fill_sym, single
 from ..templates import PanelInput, PanelText
@@ -228,9 +229,11 @@ class LayoutRenderer:
         occupancy = render_occupancy(
             context.content.layers, self._crs, candidate.extent, frame
         )
-        segment, segments = self._scale_bar_segments(session, candidate)
-        bar_size = self.scale_bar.background_size(session, segment, segments)
         inset = context.content.inset
+        segment, segments = self._scale_bar_segments(
+            session, candidate, inset is not None
+        )
+        bar_size = self.scale_bar.background_size(session, segment, segments)
         requests = [inset_request(frame)] if inset is not None else []
         requests += [scale_bar_request(*bar_size), north_arrow_request()]
         notes = context.content.notes
@@ -243,6 +246,18 @@ class LayoutRenderer:
             )
         except ValueError as error:  # a decoration larger than the free frame
             raise LayoutValidationError(str(error)) from error
+        if inset is not None:
+            legend = candidate.legend_rect
+            top = max(
+                [legend.y] + [
+                    item.rect.bottom for item in session.built.elements
+                    if item.container == "panel" and item.rect.overlaps(legend)
+                ]
+            )
+            space = Rect(legend.x, top, legend.width, legend.bottom - top)
+            placed = overview_panel(
+                placed, space, inset.extent.width() / inset.extent.height()
+            )
         session.built.decorations = placed
         session.built.content_share = occupancy.occupied_ratio
         if "notes" in placed:
@@ -260,7 +275,7 @@ class LayoutRenderer:
             self.inset.build(session, inset, placed["inset_map"].rect)
 
     def _scale_bar_segments(
-        self, session: RenderSession, candidate: LayoutCandidate
+        self, session: RenderSession, candidate: LayoutCandidate, overview: bool = False
     ) -> Tuple[float, int]:
         """Segments whose tick labels, measured in the bar's font, do not touch."""
         size = self.scale_bar.label_size_pt(session)
@@ -272,6 +287,14 @@ class LayoutRenderer:
         segment, segments = scale_bar_spec(
             candidate.scale, candidate.map_rect.width, label_width
         )
+        if overview:
+            # Keep the labelled distance of each segment. Only shorten the
+            # number of segments if the measured box exceeds the panel width.
+            while segments > 2:
+                width, _ = self.scale_bar.background_size(session, segment, segments)
+                if width <= candidate.legend_rect.width:
+                    break
+                segments -= 1
         session.built.record_checks(
             [
                 CheckResult(
