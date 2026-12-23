@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 
 import yaml
-from qgis.core import QgsApplication, QgsProject
+from qgis.core import Qgis, QgsApplication, QgsProject, QgsVectorLayer
 from qgis.PyQt.QtCore import QProcess, QProcessEnvironment, Qt, QUrl
 from qgis.PyQt.QtGui import QDesktopServices
 from qgis.PyQt.QtWidgets import (
@@ -23,12 +23,47 @@ from .review_store import REVIEWABLE, record
 
 JOBS = {
     "Celý výpočet": [],
+    "Iba obvod a kontrola výmer": ["--steps", "obvod_ku", "obvod"],
+    "Načítať a overiť podklady": ["--steps", "stiahnut", "priprava"],
     "Od prípravy údajov": ["--from", "priprava"],
     "Od návrhu MÚSES": ["--from", "muses"],
     "Od návrhu VZFU": ["--from", "vzfu"],
     "Mapy, projekt a správa": ["--steps", "mapy", "projekt"],
     "Projekt a správa": ["--steps", "projekt"],
 }
+
+
+def boundary_site(template, boundary):
+    """Create a new, private site configuration without reusing another boundary's grids."""
+    from osgeo import ogr
+
+    template = template.resolve()
+    boundary = boundary.resolve(strict=True)
+    if boundary.suffix.lower() not in (".shp", ".gpkg"):
+        raise ValueError("Vyberte SHP alebo GeoPackage.")
+    source = ogr.Open(str(boundary))
+    if source is None or source.GetLayerCount() != 1:
+        raise ValueError("Súbor musí obsahovať práve jednu vrstvu obvodu.")
+    source = None
+    layer = QgsVectorLayer(str(boundary), "Obvod PPÚ", "ogr")
+    if (not layer.isValid() or layer.featureCount() <= 0
+            or layer.geometryType() not in (Qgis.GeometryType.Polygon, Qgis.GeometryType.Line)
+            or layer.crs().authid() != "EPSG:5514"):
+        raise ValueError("Vyžaduje sa neprázdna polygónová alebo líniová vrstva v EPSG:5514.")
+    config = yaml.safe_load(template.read_text(encoding="utf-8-sig"))
+    base = "local_ppu_" + template.stem.removeprefix("local_ppu_")
+    number = 1
+    while True:
+        slug = base if number == 1 else f"{base}_{number}"
+        path = template.with_name(slug + ".yaml")
+        if not path.exists() and not (template.parents[1] / "work" / slug).exists():
+            break
+        number += 1
+    config.pop("rozsah", None)
+    config.update(obvod_shp=str(boundary), pracovny_priecinok="../work/" + slug, gpkg=slug + ".gpkg")
+    with path.open("x", encoding="utf-8") as file:
+        yaml.safe_dump(config, file, allow_unicode=True, sort_keys=False)
+    return path
 
 
 def interpreter():
@@ -81,6 +116,8 @@ class Plugin:
         self.info = QLabel("Vyberte súbor YAML z priečinka sites.")
         self.info.setWordWrap(True)
         layout.addWidget(self.info)
+        self.boundary = button("Vybrať obvod PPÚ pre nový výpočet…", self.select_boundary)
+        self.boundary.setEnabled(False)
         self.job = QComboBox()
         self.job.addItems(list(JOBS))
         layout.addWidget(self.job)
@@ -119,7 +156,22 @@ class Plugin:
         self.info.setText(f"{area['nazov']} · {area['kod']}\nObvod – {source}")
         self.site, self.repo, self.root = path, repo, root
         self.run_button.setEnabled(True)
+        self.boundary.setEnabled(True)
         self.refresh()
+
+    def select_boundary(self):
+        if not self.site or self.process is not None:
+            return
+        name, _ = QFileDialog.getOpenFileName(self.dock, "Obvod PPÚ v EPSG:5514", "",
+                                              "Obvod PPÚ (*.shp *.gpkg)")
+        if not name:
+            return
+        try:
+            self.load_site(boundary_site(self.site, Path(name)))
+            self.job.setCurrentText("Iba obvod a kontrola výmer")
+            self.log.appendPlainText(f"Nová konfigurácia {self.site}\nVýstupy {self.root}")
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
+            self.log.appendPlainText(str(exc))
 
     def refresh(self):
         self.listing.clear()
@@ -164,6 +216,8 @@ class Plugin:
         process.errorOccurred.connect(self.process_error)
         self.process = process
         self.choose.setEnabled(False)
+        self.boundary.setEnabled(False)
+        self.job.setEnabled(False)
         self.run_button.setEnabled(False)
         self.review_button.setEnabled(False)
         self.log.clear()
@@ -188,6 +242,8 @@ class Plugin:
         self.process.deleteLater()
         self.process = None
         self.choose.setEnabled(True)
+        self.boundary.setEnabled(True)
+        self.job.setEnabled(True)
         self.run_button.setEnabled(True)
         self.review_button.setEnabled(True)
         if code == 0:

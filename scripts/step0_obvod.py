@@ -9,6 +9,9 @@ from build_helpers import add_feature, boundary_parts
 src = QgsVectorLayer(SRC_OBVOD, "src", "ogr")
 if not src.isValid():
     raise SystemExit("Neviem otvoriť hranicu obvodu: " + SRC_OBVOD)
+if (src.crs() != CRS or src.featureCount() <= 0
+        or src.geometryType() not in (Qgis.GeometryType.Polygon, Qgis.GeometryType.Line)):
+    raise SystemExit("Obvod musí byť neprázdna polygónová alebo líniová vrstva v EPSG:5514.")
 NAME = "Obvod PPÚ " + KU["nazov"]
 
 if src.geometryType() == Qgis.GeometryType.Line:
@@ -16,6 +19,8 @@ if src.geometryType() == Qgis.GeometryType.Line:
     # faces lying apart are separate parts of the obvod
     r = processing.run("native:polygonize", {"INPUT": src, "KEEP_FIELDS": False, "OUTPUT": "memory:"})["OUTPUT"]
     fs = sorted([f.geometry() for f in r.getFeatures()], key=lambda g: -g.area())
+    if not fs:
+        raise SystemExit("Z línií obvodu sa nepodarilo zostaviť žiadny polygón.")
     big = fs[0]; bb = big.buffer(1, 2)
     sep = [g for g in fs[1:] if not g.intersects(bb)]
     net = QgsGeometry.unaryUnion([big] + sep) if sep else big
