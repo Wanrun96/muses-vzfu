@@ -68,15 +68,36 @@ def fetch_layer(svc, lid, name):
     print(name, "pixels", int(mask.sum()))
     return tif
 
-def polygonize(tif, name):
+def polygonize(tif, name, geopackage=None):
+    """Commit empty and populated layers alike and verify them after reopening."""
+    gp = geopackage or GP
     ds = gdal.Open(tif); band = ds.GetRasterBand(1)
     drv = ogr.GetDriverByName("GPKG")
-    out = drv.Open(GP, 1) if os.path.exists(GP) else drv.CreateDataSource(GP)
-    if out.GetLayerByName(name): out.DeleteLayer(name)
-    lyr = out.CreateLayer(name, srs, ogr.wkbPolygon); lyr.CreateField(ogr.FieldDefn("v", ogr.OFTInteger))
-    if gdal.Polygonize(band, band, lyr, 0, [], callback=None) != 0:
-        raise RuntimeError("GDAL failed to polygonize " + name)
-    print("  polys", name, lyr.GetFeatureCount()); out = None
+    out = drv.Open(gp, 1) if os.path.exists(gp) else drv.CreateDataSource(gp)
+    if out is None or out.StartTransaction() != ogr.OGRERR_NONE:
+        raise RuntimeError("Cannot start GeoPackage transaction for " + name)
+    try:
+        if out.GetLayerByName(name) is not None and out.DeleteLayer(name) != ogr.OGRERR_NONE:
+            raise RuntimeError("Cannot replace " + name)
+        lyr = out.CreateLayer(name, srs, ogr.wkbPolygon)
+        if lyr is None or lyr.CreateField(ogr.FieldDefn("v", ogr.OFTInteger)) != ogr.OGRERR_NONE:
+            raise RuntimeError("Cannot create " + name)
+        # GDAL's own periodic transactions may stay open on an all-zero mask.
+        if gdal.Polygonize(band, band, lyr, 0, ["COMMIT_INTERVAL=0"]) != 0:
+            raise RuntimeError("GDAL failed to polygonize " + name)
+        count = lyr.GetFeatureCount()
+        if out.CommitTransaction() != ogr.OGRERR_NONE:
+            raise RuntimeError("Cannot commit " + name)
+    except Exception:
+        out.RollbackTransaction()
+        raise
+    lyr = out = None
+    check = drv.Open(gp, 0)
+    saved = check.GetLayerByName(name) if check is not None else None
+    if saved is None or saved.GetFeatureCount() != count or not saved.GetSpatialRef().IsSame(srs):
+        raise RuntimeError("Incomplete WMS layer after write: " + name)
+    print("  polys", name, count)
+    return count
 
 if __name__ == "__main__":
     gdal.UseExceptions()

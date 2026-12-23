@@ -53,6 +53,26 @@ class PartitionTests(unittest.TestCase):
         self.assertEqual(len(other), 2)
         self.assertAlmostEqual(sum(h.area() for h in holes), 35)
 
+    def test_empty_wms_mask_survives_reopen_and_replaces_existing_features(self):
+        import numpy as np
+        from osgeo import ogr
+        from raster_io import save_classes
+        from fetch_wms import polygonize, srs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gpkg = str(Path(tmp) / "wms.gpkg")
+            tif = str(Path(tmp) / "mask.tif")
+            for value in (0, 1, 0):
+                cells = np.full((8, 8), value, dtype=np.uint8)
+                save_classes(tif, cells, (0, 1, 0, 8, 0, -1), srs.ExportToWkt())
+                self.assertEqual(polygonize(tif, "test", gpkg), value)
+                ds = ogr.Open(gpkg)
+                layer = ds.GetLayerByName("test")
+                self.assertIsNotNone(layer)
+                self.assertEqual(layer.GetFeatureCount(), value)
+                self.assertEqual(layer.GetSpatialRef().GetAuthorityCode(None), "5514")
+                layer = ds = None
+
     def test_historical_zero_rows_survive_geotiff_roundtrip(self):
         import numpy as np
         from osgeo import gdal
