@@ -7,6 +7,7 @@ from common import *
 from qgis.PyQt.QtCore import QVariant
 from build_helpers import add_feature, layer_geometry
 from source_catalog import read_collection
+from osm_geometry import osm_area
 
 
 def import_protected():
@@ -71,14 +72,6 @@ def import_base():
         f = QgsFeature(lyr[k].fields()); f.setGeometry(g)
         f.setAttributes([str(t.get("_id", "")), kind, typ, t.get("name", ""), t.get("ref", "")]); feats[k].append(f)
 
-    def polys_from_rel(e):
-        outers = [pts(m["geometry"]) for m in e.get("members", []) if m.get("role") in ("outer", "") and m.get("geometry")]
-        lines = [QgsGeometry.fromPolylineXY(o) for o in outers if len(o) > 1]
-        if not lines: return None
-        g = QgsGeometry.unaryUnion(lines)
-        pg = QgsGeometry.polygonize([g])
-        return pg if not pg.isEmpty() else None
-
     for e in osm:
         t = dict(e.get("tags", {})); t["_id"] = e["id"]
         if e["type"] == "node":
@@ -93,8 +86,8 @@ def import_base():
             line = QgsGeometry.fromPolylineXY(P)
             poly = QgsGeometry.fromPolygonXY([P]) if closed else None
         else:
-            poly = polys_from_rel(e); line = None
-            if poly is None: continue
+            poly = osm_area(e, tr); line = None
+            if poly.isEmpty(): continue
         if "highway" in t and line: add("osm_roads", line, t, "highway", t["highway"])
         elif "railway" in t and line: add("osm_rail", line, t, "railway", t["railway"])
         elif t.get("power") == "line" and line: add("osm_power", line, t, "power", t.get("voltage", ""))     # type = voltage (V)

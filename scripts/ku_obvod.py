@@ -8,6 +8,7 @@ import os, sys, json, urllib.parse
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import SITE, KU, ROOT, RAW, SRC_OBVOD, cfg, qgis_paths
 from fetch import get, overpass_query
+from osm_geometry import osm_area
 from qgis.core import *
 QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
@@ -43,11 +44,9 @@ if not os.path.exists(out_lu):
 back = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsProject.instance())
 polys = []
 for e in json.load(open(out_lu, encoding="utf8"))["elements"]:
-    rings = [e["geometry"]] if e["type"] == "way" else [m["geometry"] for m in e.get("members", []) if m.get("role") == "outer" and m.get("geometry")]
-    for g in rings:
-        pts = [back.transform(QgsPointXY(p["lon"], p["lat"])) for p in g]
-        if len(pts) > 3 and pts[0] == pts[-1]:
-            polys.append(QgsGeometry.fromPolygonXY([pts]).makeValid())
+    area = osm_area(e, back)
+    if not area.isEmpty():
+        polys.append(area)
 built = QgsGeometry.unaryUnion(polys).buffer(30, 4).buffer(-30, 4).intersection(ku) if polys else QgsGeometry()
 parts = [p for p in built.asGeometryCollection() if p.area() >= cfg("intravilan_min_ha", 2) * 1e4] if not built.isEmpty() else []
 

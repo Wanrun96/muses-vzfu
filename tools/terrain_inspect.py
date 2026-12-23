@@ -20,6 +20,13 @@ def grid_summary(layer, path):
     sr = grid.GetSpatialRef()
     if not sr or sr.GetAuthorityCode(None) != "5514":
         raise ValueError(f"{path.name}: wrong CRS")
+    x0, x1, y0, y1 = layer.GetExtent()
+    inverse = gdal.InvGeoTransform(grid.GetGeoTransform())
+    for x in (x0, x1):
+        for y in (y0, y1):
+            column, row = gdal.ApplyGeoTransform(inverse, x, y)
+            if not (0 <= column <= grid.RasterXSize and 0 <= row <= grid.RasterYSize):
+                raise ValueError(f"{path.name}: grid does not cover the whole boundary")
     mask = gdal.GetDriverByName("MEM").Create("", grid.RasterXSize, grid.RasterYSize, 1, gdal.GDT_Byte)
     mask.SetProjection(grid.GetProjection())
     mask.SetGeoTransform(grid.GetGeoTransform())
@@ -53,7 +60,15 @@ def inspect(root, kod):
     shape = feature.GetGeometryRef()
     if not shape.IsValid() or shape.GetArea() <= 0:
         raise ValueError("empty or invalid geometry")
-    row = {"area_ha": round(shape.GetArea() / 10000, 4), "valid": True}
+    area = shape.GetArea() / 10000
+    with (root / "tabulky/obvod_vymery.csv").open(encoding="utf-8-sig", newline="") as stream:
+        rows = dict(csv.reader(stream, delimiter=";"))
+    reported = float(rows["výmera obvodu netto (ha)"])
+    gross = float(rows["výmera obvodu po vonkajšej hranici (ha)"])
+    excluded = float(rows["výmera vylúčených plôch (ha)"])
+    if abs(area - reported) > 0.0051 or abs(area - gross + excluded) > 0.0101:
+        raise ValueError("boundary areas differ from the table")
+    row = {"area_ha": round(area, 4), "valid": True}
     if (root / "terrain.ready").is_file():
         offset, _, source = (root / "data/bpv_offset.txt").read_text().split()
         row["offset_m"] = float(offset)

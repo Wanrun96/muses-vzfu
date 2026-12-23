@@ -63,7 +63,7 @@ def main():
                 continue
             if (WORK / "PAUSE_preview").exists() or shutil.disk_usage(WORK).free < 20 * 2**30:
                 return 2
-            if not (root / "terrain.ready").is_file() or not (root / "history.ready").is_file():
+            if not all((root / (key + ".ready")).is_file() for key in ("osm", "terrain", "history")):
                 pending.append(site)
                 continue
             if (root / "data/source_qa.json").exists():

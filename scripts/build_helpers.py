@@ -25,6 +25,20 @@ def geometry_parts(geometry):
     return [part for part in geometry.asGeometryCollection() if not part.isEmpty()]
 
 
+def boundary_parts(net):
+    """Return all exterior surfaces, excluded areas and secondary project parts."""
+    if net.isEmpty() or net.area() <= 0 or not net.isGeosValid():
+        raise ValueError("Empty or invalid project boundary")
+    parts = sorted(geometry_parts(net), key=lambda p: -p.area())
+    outer = union_geometries([QgsGeometry.fromPolygonXY([p.asPolygon()[0]]) for p in parts])
+    # A separate project island inside a hole is already counted by the
+    # exterior. Subtract the entire net geometry to avoid excluding it twice.
+    exclusions = layer_geometry(outer.difference(net), Qgis.GeometryType.Polygon)
+    if abs(outer.area() - exclusions.area() - net.area()) > 0.01:
+        raise ValueError("Inconsistent project boundary areas")
+    return outer, geometry_parts(exclusions), parts[1:]
+
+
 def memory_layer(geometry_type, name, fields):
     """Empty memory layer in EPSG:5514; ``fields`` is a list of (name, type) pairs, e.g. ("kod", "string")."""
     field_spec = "&".join("field=%s:%s" % field for field in fields)

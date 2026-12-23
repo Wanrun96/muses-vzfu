@@ -4,7 +4,7 @@
 # The shp may contain polygons (holes = excluded areas) or boundary lines (polygonized first).
 import csv
 from common import *
-from build_helpers import add_feature
+from build_helpers import add_feature, boundary_parts
 
 src = QgsVectorLayer(SRC_OBVOD, "src", "ogr")
 if not src.isValid():
@@ -18,20 +18,12 @@ if src.geometryType() == Qgis.GeometryType.Line:
     fs = sorted([f.geometry() for f in r.getFeatures()], key=lambda g: -g.area())
     big = fs[0]; bb = big.buffer(1, 2)
     sep = [g for g in fs[1:] if not g.intersects(bb)]
-    holes = [g for g in fs[1:] if g.intersects(bb)]
     net = QgsGeometry.unaryUnion([big] + sep) if sep else big
-    outer = QgsGeometry.fromPolygonXY([big.asPolygon()[0]])
 else:
-    g = QgsGeometry.unaryUnion([f.geometry() for f in src.getFeatures()])
-    polys = sorted(g.asMultiPolygon() if g.isMultipart() else [g.asPolygon()], key=lambda p: -QgsGeometry.fromPolygonXY(p).area())
-    outer = QgsGeometry.fromPolygonXY([polys[0][0]])
-    holes = [QgsGeometry.fromPolygonXY([ring]) for ring in polys[0][1:]]
-    sep = [QgsGeometry.fromPolygonXY(p) for p in polys[1:]]
-    net = g
+    net = QgsGeometry.unaryUnion([f.geometry() for f in src.getFeatures()])
+outer, holes, sep = boundary_parts(net)
 
 obv = QgsVectorLayer("MultiPolygon?crs=EPSG:5514&field=nazov:string&field=vymera_ha:double", "obvod", "memory")
-if net.isEmpty() or net.area() <= 0 or not net.isGeosValid():
-    raise RuntimeError("Empty or invalid project boundary")
 add_feature(obv, net, [NAME, net.area() / 1e4])
 save(obv, "obvod")
 vyl = QgsVectorLayer("Polygon?crs=EPSG:5514&field=id:int&field=vymera_ha:double&field=inside:int", "vylucene", "memory")
@@ -49,7 +41,7 @@ rows = [["ukazovateľ", "hodnota"],
         ["výmera vylúčených plôch (ha)", "%.2f" % (sum(h.area() for h in holes) / 1e4)],
         ["počet samostatných častí obvodu", len(sep)],
         ["výmera obvodu netto (ha)", "%.2f" % (net.area() / 1e4)],
-        ["dĺžka vonkajšej hranice (m)", "%.0f" % outer.constGet().exteriorRing().length()],
+        ["dĺžka vonkajšej hranice (m)", "%.0f" % outer.length()],
         ["dĺžka hranice vrátane enkláv (m)", "%.0f" % net.length()],
         ["rozsah X (S-JTSK)", "%.0f – %.0f" % (net.boundingBox().xMinimum(), net.boundingBox().xMaximum())],
         ["rozsah Y (S-JTSK)", "%.0f – %.0f" % (net.boundingBox().yMinimum(), net.boundingBox().yMaximum())],

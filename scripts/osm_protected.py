@@ -3,19 +3,14 @@
 # Chránené územia z OSM do wms-ps_ProtectedSite.geojson v S-JTSK.
 import json
 from common import *
+from osm_geometry import osm_area
 d = json.load(open(os.path.join(RAW, "osm_protected.json"), encoding="utf8"))["elements"]
 tr = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsProject.instance())
-def line(pts): return QgsGeometry.fromPolylineXY([tr.transform(QgsPointXY(p["lon"], p["lat"])) for p in pts])
 out = {"type": "FeatureCollection", "features": []}
 for e in d:
     t = e.get("tags", {})
-    if e["type"] == "way":
-        ls = [line(e["geometry"])]
-    else:
-        ls = [line(m["geometry"]) for m in e.get("members", []) if m["type"] == "way" and m.get("role", "outer") in ("outer", "") and "geometry" in m]
-    g = QgsGeometry.polygonize(ls)
+    g = osm_area(e, tr)
     if g.isEmpty(): print("no polygon", t.get("name")); continue
-    g = QgsGeometry.unaryUnion([QgsGeometry(p.clone()) for p in g.constGet()]) if g.constGet().numGeometries() else g
     title = t.get("protection_title") or ("Územie európskeho významu" if t.get("ref", "").startswith("SKUEV") else
                                           "Chránené vtáčie územie" if t.get("ref", "").startswith("SKCHVU") else "")
     name = t.get("name", "")

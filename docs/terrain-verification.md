@@ -26,6 +26,7 @@ Poradie určuje `sites/t_order.txt`. Procesy získavajú hranice, OSM, WMS, tri 
 - `work/_tests/<územie>/stats.json` obsahuje podrobnosti o jednotlivých skriptoch a výstupoch.
 - `& $python tools/terrain_inspect.py --watch` nezávisle kontroluje referenčný kód katastra, geometriu, súradnicový systém, pokrytie rastrami a podiel nerozpoznaných buniek. Výsledky sú v `work/_tests/terrain.csv`.
 - `& $python tools/terrain_preview.py --watch` počas čakania overuje štyri listy širších vzťahov a reliéfu a vytvorí `podklady.qgz`. Stav je v `preview.json` a v stĺpci `preliminary_sheets`. Riadne overenie vyžaduje nový export všetkých 39 listov.
+- `python tools/terrain_exports.py` otvorí dokončené projekty a nezávisle vykreslí každú stranu PDF. Preverí aj veľkosť papiera, orientáciu, obsah a čitateľnosť súborov PNG a relatívne odkazy v projekte. Používa samostatné prostredie Python s balíkmi Pillow a PyMuPDF. Výsledky, odtlačky súborov a upozornenia zo sadzby sú v `work/_tests/exports.csv`. Voľba `--preview` preverí iba štyri predbežné listy a uloží `preview_exports.csv`.
 - `& $python tools/terrain_batch.py --only t_mojs` opakuje neúspešný výpočet pripraveného územia po oprave.
 - `& $python tools/terrain_compare.py` porovná dostupné tabuľky a vypíše odchýlky.
 

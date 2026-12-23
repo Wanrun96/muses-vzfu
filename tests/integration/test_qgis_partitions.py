@@ -14,6 +14,45 @@ class PartitionTests(unittest.TestCase):
     def setUpClass(cls):
         require_qgis_site()
 
+    def test_split_osm_relations_keep_holes_islands_and_separate_parts(self):
+        from osm_geometry import osm_area
+        from qgis.core import QgsCoordinateTransform
+
+        def part(role, *points):
+            return dict(type="way", role=role,
+                        geometry=[dict(lon=x, lat=y) for x, y in points])
+
+        members = [
+            part("outer", (0, 0), (0, 10), (10, 10)),
+            part("inner", (2, 2), (2, 8), (8, 8)),
+            part("outer", (0, 0), (10, 0), (10, 10)),
+            part("inner", (8, 8), (8, 2), (2, 2)),
+            part("outer", (3, 3), (3, 4), (4, 4), (4, 3), (3, 3)),
+            part("", (11, 0), (12, 0), (12, 2), (11, 2), (11, 0)),
+            part("inner", (13, 0), (14, 0), (14, 1), (13, 1), (13, 0)),
+        ]
+        tr = QgsCoordinateTransform()
+        shape = osm_area(dict(type="relation", members=members), tr)
+        self.assertTrue(shape.isGeosValid())
+        self.assertAlmostEqual(shape.area(), 100 - 36 + 1 + 2)
+        self.assertTrue(osm_area(members[0], tr).isEmpty())
+        partial = dict(type="relation", members=members[:2])
+        self.assertTrue(osm_area(partial, tr).isEmpty())
+
+    def test_multipart_exterior_excludes_island_once(self):
+        from build_helpers import boundary_parts
+        from qgis.core import QgsGeometry
+
+        shape = QgsGeometry.fromWkt(
+            "MULTIPOLYGON(((0 0,10 0,10 10,0 10,0 0),(2 2,8 2,8 8,2 8,2 2)),"
+            "((3 3,4 3,4 4,3 4,3 3)),((11 0,12 0,12 2,11 2,11 0)))"
+        )
+        outside, holes, other = boundary_parts(shape)
+        self.assertAlmostEqual(outside.area(), 102)
+        self.assertAlmostEqual(outside.length(), 46)
+        self.assertEqual(len(other), 2)
+        self.assertAlmostEqual(sum(h.area() for h in holes), 35)
+
     def test_historical_zero_rows_survive_geotiff_roundtrip(self):
         import numpy as np
         from osgeo import gdal
