@@ -86,6 +86,11 @@ def outputs(root, limit):
             issues.append("different project boundaries")
         metrics["area_ha"] = round(area, 5)
     kes = read_json(tab / "kes.json")
+    project = read_json(tab / "project_qa.json")
+    metrics["manual_review"] = len(project["issues"])
+    metrics["unknown_history_ha"] = round(project["unknown_history_ha"], 3)
+    if any(qa.digest(root / path) != checksum for path, checksum in project["outputs"].items()):
+        issues.append("Output checksum mismatch")
     for key in ("kc", "kn"):
         metrics[key] = round(kes[key], 5)
         if not 0 <= kes[key] <= 5:

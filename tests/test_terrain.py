@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Network-independent checks for fresh ArcGIS acquisition and campaign progress."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import terrain_batch as batch  # noqa: E402
+from terrain_sources import GROUPS, sites  # noqa: E402
+
+
+def response(features, more=False):
+    return json.dumps({"type": "FeatureCollection", "features": features,
+                       "exceededTransferLimit": more}).encode()
+
+
+class TerrainTests(unittest.TestCase):
+    def test_exactly_71_distinct_areas(self):
+        order = sites()
+        self.assertEqual(len(order), 71)
+        self.assertEqual(len({batch.metadata(site)["kod"] for site in order}), 71)
+        self.assertEqual(len(GROUPS["vupop"]), 3)
+        self.assertEqual(len(GROUPS["geology"]), 7)
+        self.assertEqual(len(set(GROUPS["vupop"] + GROUPS["geology"])), 10)
+
+    def test_missing_stale_and_concurrent_inputs_are_not_ready(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(batch, "WORK", Path(tmp)):
+            site = Path(tmp) / "t_example"
+            (site / "tabulky").mkdir(parents=True)
+            (site / "tabulky/obvod_vymery.csv").touch()
+            for group in batch.GROUPS:
+                if group != "vupop":
+                    (site / (group + ".ready")).touch()
+            self.assertEqual(batch.pending(site.name, 0), ["vupop"])
+            (site / "vupop.ready").touch()
+            self.assertFalse(batch.pending(site.name, 0))
+            (site / "preview.busy").touch()
+            self.assertEqual(batch.pending(site.name, 0), ["preview"])
+            self.assertIn("geology", batch.pending(site.name, 10**12))
+
+
+class ArcGISTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        config = SimpleNamespace(EXT=(1, 2, 3, 4), RAW=str(self.root))
+        spec = importlib.util.spec_from_file_location("fetch_test", ROOT / "scripts/fetch.py")
+        self.module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"site_cfg": config}):
+            spec.loader.exec_module(self.module)
+        self.feature = {"type": "Feature", "properties": {"id": 1},
+                        "geometry": {"type": "Point", "coordinates": [2, 3]}}
+
+    def download(self):
+        self.module.arcgis("https://example.invalid/test", 2, "demo", page=2)
+
+    def test_valid_empty_response_is_recorded(self):
+        with patch.object(self.module, "get", return_value=response([])) as get:
+            self.download()
+            self.download()
+            self.assertEqual(get.call_count, 1)
+            (self.root / "demo.geojson").write_text("truncated", encoding="utf-8")
+            self.download()
+            self.assertEqual(get.call_count, 2)
+        meta = json.loads((self.root / "demo.geojson.source.json").read_text())
+        self.assertEqual(meta["features"], 0)
+
+    def test_short_pages_with_transfer_flag_are_merged(self):
+        pages = [response([self.feature], True), response([dict(self.feature, id=2)])]
+        with patch.object(self.module, "get", side_effect=pages):
+            self.download()
+        data = json.loads((self.root / "demo.geojson").read_text())
+        self.assertEqual(len(data["features"]), 2)
+
+    def test_failure_does_not_publish_partial_content(self):
+        page = response([self.feature], True)
+        for replies in ([page, page], [page, response([], True)],
+                        [b'{"error":"unsupported offset"}', page], [b'{"features":null}']):
+            with patch.object(self.module, "get", side_effect=replies):
+                with self.assertRaises((ValueError, RuntimeError)):
+                    self.download()
+            self.assertFalse((self.root / "demo.geojson.source.json").exists())
+            self.assertFalse((self.root / "demo.geojson").exists())
+
+    def test_partial_overpass_error_tries_another_live_server(self):
+        partial = b'{"elements":[],"remark":"runtime error: timed out"}'
+        valid = b'{"elements":[{"id":123}]}'
+        with patch.object(self.module, "get", side_effect=[partial, valid]):
+            self.assertEqual(self.module.overpass_query("test", rounds=1), valid)

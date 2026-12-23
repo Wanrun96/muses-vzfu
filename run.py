@@ -35,6 +35,7 @@ STEPS = [
     ("muses", "návrh MÚSES (VM 3), KES, evidenčné listy", ["build_design.py", "step5_ihlic.py", "step3_kes.py", "step3_ev.py"]),
     ("vzfu", "VZFU – cesty, hony, SZO, bilancie", ["build_vzfu.py"]),
     ("mapy", "mapové listy A3 (PDF + PNG náhľady)", ["maps_all.py", "maps_vzfu.py"]),
+    ("projekt", "projekt QGIS, správa a záznam kontroly", ["publish_project.py"]),
 ]
 NAMES = [s[0] for s in STEPS]
 
@@ -128,6 +129,10 @@ def main(argv=None, language="sk"):
     print(cli_text("site_status", language, name=site_cfg.KU["nazov"], code=site_cfg.KU["kod"], root=site_cfg.ROOT, log=log))
     state = {"site": a.site, "started_utc": run_checks.now(), "steps": steps, "scripts": [],
              "status": "running", "errors": [], "log": log}
+    if hasattr(site_cfg, "SITE"):
+        config = Path(site_cfg.SITE["_path"])
+        state["configuration"] = dict(path=str(config), sha256=run_checks.digest(config),
+                                      derived_boundary=not bool(site_cfg.cfg("obvod_shp")))
     failed = state["errors"]
     run_checks.write_json(report, state)
     try:
@@ -159,8 +164,10 @@ def main(argv=None, language="sk"):
                 if checks["incomplete"]:
                     print("Missing or invalid sheets:", ", ".join(checks["incomplete"]))
                     failed.append(f"mapy {len(checks['complete'])}/{checks['expected']}")
-            if n in ("stiahnut", "priprava"):
+            if n in ("stiahnut", "priprava", "projekt"):
                 state["sources"] = run_checks.input_manifest(root)
+            if n == "projekt" and not failed and (root / "tabulky/project_qa.json").is_file():
+                state["project_report"] = str(root / "tabulky/project_qa.json")
             if failed:
                 state["skipped_steps"] = [s for s in steps if NAMES.index(s) > NAMES.index(n)]
                 if n != "mapy":

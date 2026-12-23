@@ -22,7 +22,8 @@ def _load():
     if not name:
         raise SystemExit(cli_text("site_required"))
     path = _find(name)
-    cfg = yaml.safe_load(open(path, encoding="utf8")) or {}
+    with open(path, encoding="utf8") as file:
+        cfg = yaml.safe_load(file) or {}
     base = os.path.dirname(path)
     rel = lambda p: p if os.path.isabs(p) else os.path.normpath(os.path.join(base, p))
     cfg["_path"] = path

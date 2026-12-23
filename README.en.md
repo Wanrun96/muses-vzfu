@@ -164,6 +164,11 @@ Downloaded inputs are reused from `work/<area>/data/raw/`. Delete a specific cac
 | `muses` | Potential natural vegetation (PPV), biocentres, stream corridors, non-forest woody vegetation, contour erosion-control strips and tree avenues; measures OP 1 to OP 6; current and proposed KES; element records | `bilancia_prvkov_MUSES.csv`, `KES.csv`, `el.txt` |
 | `vzfu` | Typological-production categories (TPK), protected soil, streams, riparian land and protection zones; main, secondary and access field roads; field blocks up to 60 ha with assigned land use; common and public facilities with overlaps counted once; balance 6.1 | `C_UM1_cesty_navrh.csv`, `VZFU_hony.csv`, `VZFU_bilancia_SZO.csv`, `VZFU_bilancia_druhov.csv` |
 | `mapy` | 13 MÚSES and 26 VZFU sheets, A3, S-JTSK, with legends, notes and data sources | `mapy/` |
+| `projekt` | QGIS project with relative paths, explanatory note and verification report | `<site>.qgz`, `sprava.md`, `tabulky/project_qa.json` |
+
+### Verification and batch processing
+
+Missing mandatory service responses stop dependent steps. Export verifies each new PDF, PNG preview and layout report. Existing proposals are backed up in `backups/` before recalculation. The [71-site run and experimental QGIS plugin guide](docs/terrain-verification.md) covers resuming a campaign and recording decisions.
 
 ### Proposal rules
 

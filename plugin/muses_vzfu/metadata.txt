@@ -1,0 +1,13 @@
+[general]
+name=MÚSES a VZFU
+description=Výpočet, kontrola a posúdenie prvkov MÚSES a VZFU v katastrálnom území.
+about=Spúšťa lokálne skripty muses-vzfu, otvára projekt a uchováva posúdené varianty oddelene od výpočtu.
+version=0.1.0
+qgisMinimumVersion=3.40
+qgisMaximumVersion=4.99
+author=Projekt muses-vzfu
+repository=https://github.com/Wanrun96/muses-vzfu
+tracker=https://github.com/Wanrun96/muses-vzfu/issues
+category=Vector
+experimental=True
+deprecated=False

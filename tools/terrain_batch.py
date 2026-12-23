@@ -28,6 +28,7 @@ OUT = WORK / "_tests"
 CAMPAIGN = OUT / "campaign.json"
 GROUPS = ("osm", "wms", "terrain", "history", "vupop", "geology")
 METRICS = ("area_ha", "vm1_ha", "current_ha", "proposed_ha", "kc", "kn", "max_hon_ha", "biocentres",
+           "manual_review", "unknown_history_ha",
            "ppv_missing_m2", "ppv_outside_m2", "ppv_overlap_m2",
            "history_missing_m2", "history_outside_m2", "history_overlap_m2")
 
@@ -47,7 +48,10 @@ def pending(site, since):
     root = WORK / site
     required = {"boundary": root / "tabulky/obvod_vymery.csv",
                 **{group: root / (group + ".ready") for group in GROUPS}}
-    return [key for key, path in required.items() if not path.is_file() or path.stat().st_mtime < since]
+    missing = [key for key, path in required.items() if not path.is_file() or path.stat().st_mtime < since]
+    if (root / "preview.busy").is_file():
+        missing.append("preview")
+    return missing
 
 
 def progress(order, meta, since, results, active=None):
@@ -55,10 +59,14 @@ def progress(order, meta, since, results, active=None):
     for site in order:
         missing = pending(site, since)
         stats = results.get(site, {})
+        preview = WORK / site / "preview.json"
+        preliminary = read_json(preview) if preview.is_file() else {}
         status = "running" if site == active else stats.get("status", "waiting" if missing else "ready")
         row = dict(site=site, **meta[site], status=status, pending=" ".join(missing),
                    exit=stats.get("exit"), duration_min=stats.get("duration_min"),
                    n_pdf=stats.get("n_pdf", 0), expected=len(qa.CATALOG),
+                   preliminary_sheets=len(preliminary.get("completed", [])),
+                   preliminary_errors=" | ".join(preliminary.get("errors", [])),
                    errors=" | ".join(stats.get("errors", [])), finished=stats.get("finished"))
         row.update({name: stats.get("metrics", {}).get(name) for name in METRICS})
         rows.append(row)
@@ -86,7 +94,8 @@ def run_site(site, meta, since):
         qa.write_json(dst / "sources.json", sources)
         before = set((root / "log").glob("run_*.json"))
         previous = qa.snapshot(root / "mapy")
-        required = ["ppv_qa.json", "history_qa.json", "kes.json", "VM1_bilancia_sucasne_vyuzitie.csv",
+        required = ["ppv_qa.json", "history_qa.json", "network_qa.json", "project_qa.json",
+                    "kes.json", "VM1_bilancia_sucasne_vyuzitie.csv",
                     "VZFU_hony.csv", "VZFU_bilancia_druhov.csv", "VZFU_bilancia_SZO.csv"]
         stamps = {root / "tabulky" / name: qa.stamp(root / "tabulky" / name) for name in required}
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONUTF8="1", KP_SITE=site, OPENBLAS_NUM_THREADS="1",
@@ -94,7 +103,7 @@ def run_site(site, meta, since):
         # Previous independent stages include GRASS and Bpv. The normal runner re-imports
         # service responses, then executes all dependent stages, including both map sets.
         cmd = [sys.executable, "run.py", "--site", site, "--steps", "priprava", "vm1", "historia",
-               "muses", "vzfu", "mapy"]
+               "muses", "vzfu", "mapy", "projekt"]
         with (dst / "stdout.txt").open("a", encoding="utf-8") as log:
             print(stats["started"], *cmd, file=log, flush=True)
             result = subprocess.call(cmd, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT)

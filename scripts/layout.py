@@ -14,9 +14,9 @@ import os
 import textwrap  # noqa: F401  (historical re-export)
 
 from common import *  # noqa: F401,F403  (historical namespace contract)
-from common import GPKG, KU, OUT, ZBGIS_GPKG, fnum
+from common import GPKG, KU, OUT, ZBGIS_GPKG, cfg, fnum
 from qgis.PyQt.QtCore import QPointF, QSizeF, Qt  # noqa: F401
-from qgis.PyQt.QtGui import QColor, QFont  # noqa: F401
+from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase, QFontMetrics  # noqa: F401
 
 from layout_engine.sheet import (  # noqa: F401
     PART_A,
@@ -38,6 +38,25 @@ from layout_engine.styling.symbols import (  # noqa: F401
 )
 from layout_engine.text import wrap_legend_label as wrap  # noqa: F401
 
+
+def require_slovak_font():
+    """Reject headless runs that would render square placeholders for letters."""
+    sample = "MÚSES Žilina ľščťžýáíéôäň ĽŠČŤŽÝÁÍÉÔÄŇ 0123456789"
+
+    def supported():
+        metrics = QFontMetrics(QFont("Arial", 10))
+        return all(metrics.inFont(character) for character in sample)
+
+    if not supported() and os.name == "nt":
+        folder = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts")
+        for file in ("arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"):
+            QFontDatabase.addApplicationFont(os.path.join(folder, file))
+    if not supported():
+        raise RuntimeError("Qt has no font for Slovak text. Check QT_QPA_FONTDIR.")
+
+
+require_slovak_font()
+
 KU_KOD = KU["kod"]
 # Fixed geometry of the legacy template (see layout_engine.templates.side_panel).
 PAGE_W, PAGE_H = 420, 297
@@ -55,7 +74,12 @@ def vlayer(name, alias=None, subset=None):
 
 def obvod_layers():
     """Study-area boundary, excluded territory and detached parts, styled."""
-    return build_obvod_layers(_LAYER_SOURCE, KU["obec"], fnum)
+    layers = build_obvod_layers(_LAYER_SOURCE, KU["obec"], fnum)
+    if not cfg("obvod_shp"):
+        for layer in layers:
+            if layer.name() == "Hranica obvodu PPÚ":
+                layer.setName("Odvodená hranica obvodu PPÚ")
+    return layers
 
 
 os.makedirs(os.path.join(OUT, "nahlad"), exist_ok=True)

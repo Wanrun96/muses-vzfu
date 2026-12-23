@@ -14,6 +14,55 @@ class PartitionTests(unittest.TestCase):
     def setUpClass(cls):
         require_qgis_site()
 
+    def test_decision_is_retained_and_changed_variants_are_reported(self):
+        # QGIS keeps a per-process OGR connection pool on Windows.
+        import subprocess
+        import sys
+
+        runner = (
+            "from tests.integration.test_qgis_partitions import PartitionTests;"
+            "import sys;PartitionTests.setUpClass();"
+            "PartitionTests().check_decision(sys.argv[1])"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(
+                [sys.executable, "-c", runner, tmp],
+                cwd=Path(__file__).resolve().parents[2],
+                check=True,
+            )
+
+    def check_decision(self, tmp):
+        from build_helpers import add_feature, memory_layer
+        from qgis.core import QgsGeometry, QgsRectangle
+        from review_store import compare, record
+
+        data = Path(tmp) / "data"
+        data.mkdir()
+        automatic = memory_layer("MultiPolygon", "hony", [("kod", "string")])
+        automatic.setCustomProperty("muses/source", "hony")
+        add_feature(
+            automatic, QgsGeometry.fromRect(QgsRectangle(0, 0, 10, 10)), ["H"]
+        )
+        selected = list(automatic.getFeatures())
+        auto = record(data / "auto.gpkg", automatic, selected, "model")
+        self.assertTrue(auto.isValid())
+        auto = None
+        saved = record(data / "posudene.gpkg", automatic, selected, "survey")
+        approved = next(saved.getFeatures())
+        uid = approved["uid"]
+        original = compare(tmp, data / "auto.gpkg")[0]
+        self.assertFalse(original["automatic_changed"])
+        self.assertFalse(original["manual_changed"])
+        self.assertTrue(saved.startEditing())
+        edited = QgsGeometry.fromRect(QgsRectangle(0, 0, 10, 9))
+        edited.convertToMultiType()
+        self.assertTrue(saved.changeGeometry(approved.id(), edited))
+        self.assertTrue(saved.commitChanges())
+        saved = None
+        result = compare(tmp, data / "auto.gpkg")[0]
+        self.assertTrue(result["manual_changed"])
+        self.assertFalse(result["automatic_changed"])
+        self.assertEqual(result["uid"], uid)
     def test_only_connected_roads_count_for_access(self):
         from network_review import reachable
         from qgis.core import QgsGeometry

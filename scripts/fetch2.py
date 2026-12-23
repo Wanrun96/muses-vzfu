@@ -90,7 +90,11 @@ def overpass(name, body, buf=9000):
     r = tr(QgsRectangle(X0 - buf, Y0 - buf, X1 + buf, Y1 + buf), "EPSG:4326")
     bb = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
     ql = "[out:json][timeout:300];\n(\n%s\n);\nout geom;" % body.replace("{bb}", bb)
-    data = overpass_query(ql)
+    if name == "osm_ele":
+        # Optional cross-check only. Bpv uses the official DVRM05 grid.
+        data = overpass_query(ql, timeout=60, rounds=1)
+    else:
+        data = overpass_query(ql)
     open(out, "wb").write(data); print(name, "bytes", len(data))
 
 if "prot" in what:   # chránené územia a Natura 2000 podľa OSM

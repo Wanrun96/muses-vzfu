@@ -154,6 +154,11 @@ Pri každej zmene kódu sa automaticky spúšťajú kontroly (workflow `CI`): sy
 | `muses` | Potenciálna prirodzená vegetácia (PPV), biocentrá, biokoridory pozdĺž tokov, interakčné prvky vrátane NDV, protieróznych pásov a alejí; opatrenia OP 1 až OP 6; KES súčasného a navrhovaného stavu; evidenčné listy | `bilancia_prvkov_MUSES.csv`, `KES.csv`, `el.txt` |
 | `vzfu` | Typologicko-produkčné kategórie (TPK), chránená pôda, toky, pobrežné pozemky a ochranné pásma; sieť hlavných, vedľajších a prístupových poľných ciest; hony do 60 ha s určením funkcie; spoločné a verejné zariadenia bez viacnásobného započítania plôch; bilancia 6.1 | `C_UM1_cesty_navrh.csv`, `VZFU_hony.csv`, `VZFU_bilancia_SZO.csv`, `VZFU_bilancia_druhov.csv` |
 | `mapy` | 13 listov MÚSES a 26 listov VZFU vo formáte A3 v S-JTSK s legendou, poznámkami a zdrojmi údajov | `mapy/` |
+| `projekt` | Projekt QGIS s relatívnymi cestami, správa a záznam kontroly | `<územie>.qgz`, `sprava.md`, `tabulky/project_qa.json` |
+
+### Kontrola a spracovanie viacerých území
+
+Chýbajúca odpoveď povinnej služby zastaví nadväzujúce kroky. Pri exporte sa kontroluje každý nový PDF, náhľad PNG a správa o rozložení. Pred prepočtom návrhu vznikne záloha v `backups/`. Postup pre [kontrolu 71 území a experimentálny doplnok QGIS](docs/terrain-verification.md) opisuje aj obnovu spracovania a posudzovanie variantov.
 
 ### Pravidlá návrhu
 

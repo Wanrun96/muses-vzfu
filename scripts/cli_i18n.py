@@ -29,6 +29,7 @@ EN_STEPS = {
     "muses": "MÚSES proposal (VM 3), ecological stability and element records",
     "vzfu": "VZFU: roads, field blocks, facilities and balance tables",
     "mapy": "A3 map sheets (PDF and PNG previews)",
+    "projekt": "QGIS project, explanatory note and verification report",
 }
 
 MESSAGES = {
