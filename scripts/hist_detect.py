@@ -11,7 +11,8 @@ import os, sys, json
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-from osgeo import gdal, osr
+from osgeo import osr
+from raster_io import save_classes
 
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import ROOT, RAW, RAST, BBOX, cfg
@@ -99,9 +100,7 @@ cls[unread & (cls == 0)] = 4
 print("unreadable share of the sheet %.2f (threshold %.2f, opening %d m)" % (unread.mean(), U_THR, U_OPEN_M))
 srs = osr.SpatialReference(); srs.ImportFromEPSG(5514)
 out = os.path.join(RAST, "hist_trieda.tif")
-ds_ = gdal.GetDriverByName("GTiff").Create(out, cls.shape[1], cls.shape[0], 1, gdal.GDT_Byte)
-ds_.SetGeoTransform((X0, PX * cell, 0, Y1, 0, -PX * cell)); ds_.SetProjection(srs.ExportToWkt())
-ds_.GetRasterBand(1).WriteArray(cls); ds_.GetRasterBand(1).SetNoDataValue(255); ds_ = None
+save_classes(out, cls, (X0, PX * cell, 0, Y1, 0, -PX * cell), srs.ExportToWkt())
 json.dump({"circles": circles, "coniferous": coniferous, "signs": signs, "houses": houses}, open(os.path.join(RAST, "hist_znacky.json"), "w"))
 # overlay for visual control
 rgb = np.stack([im] * 3, -1).copy()

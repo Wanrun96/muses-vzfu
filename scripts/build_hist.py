@@ -10,6 +10,8 @@ from build_helpers import add_feature, layer_geometry, validate_partition
 
 obv = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("obvod").getFeatures()]).makeValid()
 ds = gdal.Open(os.path.join(RAST, "hist_trieda.tif")); b = ds.GetRasterBand(1)
+if (b.ReadAsArray() > 4).any():
+    raise ValueError("Invalid or missing historical classes. Regenerate hist_trieda.tif with hist_detect.py.")
 src = ogr.GetDriverByName("Memory").CreateDataSource("m"); lyr = src.CreateLayer("h", ds.GetSpatialRef(), ogr.wkbPolygon)
 lyr.CreateField(ogr.FieldDefn("v", ogr.OFTInteger)); gdal.Polygonize(b, None, lyr, 0)
 G = {1: [], 2: [], 3: [], 4: []}

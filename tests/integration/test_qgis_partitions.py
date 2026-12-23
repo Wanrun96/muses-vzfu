@@ -14,6 +14,20 @@ class PartitionTests(unittest.TestCase):
     def setUpClass(cls):
         require_qgis_site()
 
+    def test_historical_zero_rows_survive_geotiff_roundtrip(self):
+        import numpy as np
+        from osgeo import gdal
+        from raster_io import save_classes
+
+        values = np.ones((726, 566), dtype=np.uint8)
+        values[140:154, :] = 0
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hist_trieda.tif"
+            save_classes(path, values, (0, 10, 0, 7260, 0, -10), "")
+            data = gdal.Open(str(path))
+            self.assertTrue(np.array_equal(values, data.ReadAsArray()))
+            data = None
+
     def test_decision_is_retained_and_changed_variants_are_reported(self):
         # QGIS keeps a per-process OGR connection pool on Windows.
         import subprocess
