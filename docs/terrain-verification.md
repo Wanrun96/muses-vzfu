@@ -10,6 +10,8 @@ Skript kontroluje zápis do GeoPackage, celistvosť PPV a historického využiti
 
 Súbor `tabulky/vm1_qa.json` porovnáva každý druh využitia s počtom buniek na metrovej mriežke. Rozdiel nad 0,01 m² pri ktorejkoľvek triede po prevode na polygóny zastaví ďalšie spracovanie. Pri výpočte obvodu sa spoja aj úseky hraníc z viacerých častí relácie OSM. Výmera po vonkajšej hranici zahŕňa samostatné časti a výmera vylúčených plôch zohľadňuje ostrovy vnútri enkláv.
 
+Pri oreze reliéfu sa pôvodná hranica bez zjednodušenia prenesie priamo na mriežku každého rastra. Skript zachováva hodnoty buniek a kontroluje ich po zápise. Pri WMS sa všetkých 25 vrstiev ZBGIS po prevode na polygóny znovu otvorí. Platná maska bez označených buniek má v GeoPackage zodpovedajúcu prázdnu vrstvu.
+
 ## Nová séria z aktuálnych služieb
 
 Použite samostatný klon alebo pracovný strom Git bez predchádzajúcich údajov v `work`. Všetky príkazy spúšťajte z koreňa repozitára cez Python QGIS. Vo Windows možno použiť PowerShell.

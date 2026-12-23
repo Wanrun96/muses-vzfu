@@ -73,6 +73,45 @@ class PartitionTests(unittest.TestCase):
                 self.assertEqual(layer.GetSpatialRef().GetAuthorityCode(None), "5514")
                 layer = ds = None
 
+    def test_clip_keeps_native_cells_holes_and_zeroes_with_nan_nodata(self):
+        import numpy as np
+        from osgeo import gdal, ogr, osr
+        from raster_io import clip_to_boundary
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gpkg = str(Path(tmp) / "crop.gpkg")
+            source = str(Path(tmp) / "input.tif")
+            target = str(Path(tmp) / "result.tif")
+            crs = osr.SpatialReference()
+            crs.ImportFromEPSG(5514)
+            db = ogr.GetDriverByName("GPKG").CreateDataSource(gpkg)
+            layer = db.CreateLayer("obvod", crs, ogr.wkbPolygon)
+            f = ogr.Feature(layer.GetLayerDefn())
+            f.SetGeometry(ogr.CreateGeometryFromWkt(
+                "POLYGON((1.1 1.1,8.9 1.1,8.9 8.9,1.1 8.9,1.1 1.1),"
+                "(2.1 2.1,2.1 4.1,4.1 4.1,4.1 2.1,2.1 2.1))"
+            ))
+            layer.CreateFeature(f)
+            f = layer = db = None
+            data = gdal.GetDriverByName("GTiff").Create(
+                source, 10, 10, 1, gdal.GDT_Float64
+            )
+            data.SetProjection(crs.ExportToWkt())
+            data.SetGeoTransform((0, 1, 0, 10, 0, -1))
+            values = np.arange(100, dtype=float).reshape((10, 10))
+            values[1, 1] = 0
+            values[0, :] = np.nan
+            data.GetRasterBand(1).SetNoDataValue(float("nan"))
+            data.GetRasterBand(1).WriteArray(values)
+            data = None
+            self.assertEqual(clip_to_boundary(source, target, gpkg), 60)
+            grid = gdal.Open(target)
+            self.assertEqual(grid.GetGeoTransform(), (1, 1, 0, 9, 0, -1))
+            expected = values[1:9, 1:9].copy()
+            expected[5:7, 1:3] = -9999
+            self.assertTrue(np.array_equal(grid.ReadAsArray(), expected))
+            grid = None
+
     def test_historical_zero_rows_survive_geotiff_roundtrip(self):
         import numpy as np
         from osgeo import gdal

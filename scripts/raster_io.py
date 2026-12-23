@@ -1,10 +1,72 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Write a byte classification without losing all-zero GeoTIFF strips."""
+"""Write and verify raster products on the original project grids."""
+import math
 import os
 from pathlib import Path
 
 import numpy as np
-from osgeo import gdal
+from osgeo import gdal, ogr
+
+
+def clip_to_boundary(source, output, gpkg):
+    """Clip an aligned single-band grid to the exact EPSG:5514 polygon.
+
+    Warp can turn a valid, narrow ring into an invalid cutline in pixel
+    coordinates. Rasterize the original geometry directly on the native grid
+    instead. Neither elevations nor aspect classes need resampling.
+    """
+    src = gdal.Open(str(source))
+    db = ogr.Open(str(gpkg))
+    layer = db.GetLayerByName("obvod") if db is not None else None
+    if src is None or src.RasterCount != 1 or layer is None or layer.GetFeatureCount() == 0:
+        raise ValueError(f"{source}: missing single-band raster or boundary")
+    for crs in (src.GetSpatialRef(), layer.GetSpatialRef()):
+        if crs is None or crs.GetAuthorityCode(None) != "5514":
+            raise ValueError(f"{source}: expected EPSG:5514")
+    x, dx, rx, y, ry, dy = src.GetGeoTransform()
+    if rx or ry or dx <= 0 or dy >= 0:
+        raise ValueError(f"{source}: expected a north-up raster")
+    xmin, xmax, ymin, ymax = layer.GetExtent()
+    left, right = math.floor((xmin - x) / dx), math.ceil((xmax - x) / dx)
+    top, bottom = math.floor((ymax - y) / dy), math.ceil((ymin - y) / dy)
+    if not (0 <= left < right <= src.RasterXSize and 0 <= top < bottom <= src.RasterYSize):
+        raise ValueError(f"{source}: boundary outside raster")
+    width, height = right - left, bottom - top
+    gt = (x + left * dx, dx, 0, y + top * dy, 0, dy)
+    mask = gdal.GetDriverByName("MEM").Create("", width, height, 1, gdal.GDT_Byte)
+    mask.SetProjection(src.GetProjection())
+    mask.SetGeoTransform(gt)
+    layer.ResetReading()
+    if gdal.RasterizeLayer(mask, [1], layer, burn_values=[1]) != 0:
+        raise RuntimeError(f"{source}: mask rasterization failed")
+    inside = mask.ReadAsArray().astype(bool)
+    mask = None
+    band = src.GetRasterBand(1)
+    nodata = band.GetNoDataValue()
+    if nodata is None or not math.isfinite(nodata):
+        if band.DataType not in (gdal.GDT_Float32, gdal.GDT_Float64):
+            raise ValueError(f"{source}: integer raster without NoData")
+        nodata = -9999
+    data = band.ReadAsArray(left, top, width, height)
+    if not inside.any() or np.any(inside & ((data == nodata) | ~np.isfinite(data))):
+        raise ValueError(f"{source}: empty or incomplete grid inside boundary")
+    data[~inside] = nodata
+    target = Path(output)
+    tmp = target.with_suffix(".tmp.tif")
+    result = gdal.GetDriverByName("GTiff").Create(str(tmp), width, height, 1, band.DataType)
+    result.SetProjection(src.GetProjection())
+    result.SetGeoTransform(gt)
+    out = result.GetRasterBand(1)
+    if out.SetNoDataValue(nodata) != 0 or out.WriteArray(data) != 0:
+        raise RuntimeError(f"{output}: clip write failed")
+    out = result = None
+    check = gdal.Open(str(tmp))
+    if (check is None or check.GetGeoTransform() != gt or check.GetRasterBand(1).GetNoDataValue() != nodata
+            or not np.array_equal(check.ReadAsArray(), data, equal_nan=True)):
+        raise RuntimeError(f"{output}: raster content changed after writing")
+    check = None
+    os.replace(tmp, target)
+    return int(inside.sum())
 
 
 def save_classes(path, values, transform, projection, nodata=255):

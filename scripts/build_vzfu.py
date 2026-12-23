@@ -26,7 +26,8 @@ import numpy as np
 from osgeo import gdal
 
 # common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
-from common import RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, raster_mask_layer, save
+from common import GPKG, RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, save
+from raster_io import clip_to_boundary
 from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 import windbreaks
 
@@ -224,13 +225,10 @@ def prepare_bpv_rasters():
     bpv_path = os.path.join(RAST, "dmr_bpv_10m.tif")
     aspect_path = os.path.join(RAST, "expozicia_10m.tif")
     write_bpv_raster(os.path.join(RAST, "dmr_10m.tif"), bpv_path, offset)
-    for path in (bpv_path, aspect_path):
-        clip_path = path.replace(".tif", "_clip.tif")
-        if os.path.exists(clip_path):
-            os.remove(clip_path)
-        processing.run("gdal:cliprasterbymasklayer", {
-            "INPUT": path, "MASK": raster_mask_layer("obvod"), "NODATA": 255 if path == aspect_path else -9999,
-            "CROP_TO_CUTLINE": True, "KEEP_RESOLUTION": True, "OUTPUT": clip_path})
+    cells = [clip_to_boundary(path, path.replace(".tif", "_clip.tif"), GPKG)
+             for path in (bpv_path, aspect_path)]
+    if cells[0] != cells[1]:
+        raise ValueError("The height and aspect masks differ")
     heights = read_raster_array(bpv_path.replace(".tif", "_clip.tif"))
     heights = heights[heights > -9000]
     if heights.size == 0:

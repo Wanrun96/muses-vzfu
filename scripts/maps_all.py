@@ -7,7 +7,9 @@ import os
 import sys, csv, json
 from layout import *
 import windbreaks
-from common import processing, raster_mask_layer
+from common import GPKG, processing
+from functools import lru_cache
+from raster_io import clip_to_boundary
 from qgis.PyQt.QtGui import QColor
 
 SRC_BASE = (("hranica obvodu PPÚ zo zadania" if cfg("obvod_shp") else "odvodený obvod z hranice k. ú.")
@@ -24,11 +26,10 @@ def clip(name, alias=None, subset=None):
     r = processing.run("native:clip", {"INPUT": src, "OVERLAY": vlayer("obvod"), "OUTPUT": "memory:"})["OUTPUT"]
     r.setName(alias or name); return r
 
+@lru_cache(maxsize=8)
 def rclip(path, name):
     out = os.path.join(RAST, name + "_clip.tif")
-    if not os.path.exists(out):
-        processing.run("gdal:cliprasterbymasklayer", {"INPUT": path, "MASK": raster_mask_layer("obvod"), "NODATA": -9999,
-                                                     "CROP_TO_CUTLINE": True, "KEEP_RESOLUTION": True, "OUTPUT": out})
+    clip_to_boundary(path, out, GPKG)
     return out
 
 def add_obvod(s):
