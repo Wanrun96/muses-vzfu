@@ -89,9 +89,11 @@ put(clean(close(m("mociar"), 4), 300), 8)
 put(m("vodna_plocha") | m("plocha_toku"), 9)
 tree = dil(close(m("stromoradie"), 3), 3)
 put(clean(tree, 60), 7)
+del tree
 put(dil(m("strom"), 2), 7)
 water = dil(close(m("vodny_tok"), 3), 2) | dil(rast("osm_water_l", "type IN ('ditch','drain','canal','stream')", True), 2)
 put(clean(water, 40), 10)
+del water
 put(rast("osm_landuse", "type IN ('residential','retail','commercial')"), 11)
 put(dil(m("budova"), 1), 11)
 put(rast("osm_landuse", "type IN ('farmyard','industrial','farm')") | m("skladisko") | m("silo"), 12)

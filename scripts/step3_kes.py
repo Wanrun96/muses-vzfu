@@ -6,6 +6,7 @@ import numpy as np
 from osgeo import gdal, ogr, osr
 from common import *
 import windbreaks
+import kes_grid
 from site_cfg import ppv_rules
 
 R = 2.0
@@ -43,7 +44,7 @@ S.update({int(k): int(v) for k, v in (cfg("kes.stupne") or {}).items()})
 OB = rast_geoms([(obv, 1)]) > 0
 VM = rast_geoms([(f.geometry(), f["kod"]) for f in gpkg_layer("vm1").getFeatures()])
 VM[OB & (VM == 0)] = 18
-Scur = np.vectorize(lambda k: S.get(int(k), 1))(VM).astype(float)
+Scur = kes_grid.scores(VM, S)
 # conifer-dominated / mixed stands detected on the orthophoto (step5_ihlic.py) -> S = 3 instead of 4 (nepôvodné ihličnany, overiť v LHP)
 # unless conifers are native to this location according to PPV rules
 if os.path.exists(os.path.join(RAST, "ihlic_mask.tif")) and cfg("kes.ihlicnany", True):
@@ -82,18 +83,17 @@ for f in gpkg_layer("biokoridory").getFeatures():
 for f in gpkg_layer("biocentra").getFeatures():
     layers.append((1, 3, f.geometry(), True, "MBc"))
 layers.sort(key=lambda l: -l[0])
-Snew = Scur.copy(); tag = np.zeros(VM.shape, "U10")
+Snew = Scur.copy()
+tag = np.zeros(VM.shape, dtype=np.uint32)
+identifiers = {}
 for pr, s, g, exist, nm in layers:
     m = (rast_geoms([(g, 1)]) > 0) & OB & ~built
     if nm == "vetrolam": m &= VM == 1
     if exist: m &= np.isin(VM, [1, 17, 18])     # in existing elements / OP 4 only arable and other land change
-    Snew[m] = np.maximum(Scur[m], s); tag[m] = nm
+    Snew[m] = np.maximum(Scur[m], s)
+    tag[m] = identifiers.setdefault(nm, len(identifiers) + 1)
 kn = (Snew * OB).sum() * A / p
-chg = {}
-for nm in sorted(set(tag.flatten())):
-    if nm:
-        mm = (tag == nm) & OB
-        chg[nm] = dict(arable_ha=float((mm & (VM == 1)).sum() * A), dS=float(((Snew - Scur) * mm).sum() * A))
+chg = kes_grid.changes(tag, identifiers, VM, OB, Scur, Snew, A)
 def scale(k):
     return ("veľmi nízka" if k < 1.5 else "nízka" if k < 2.5 else "stredná" if k < 3.5 else "vysoká" if k < 4.5 else "veľmi vysoká")
 NAMES = {int(r[0]): r[1] for r in csv.reader(open(os.path.join(ROOT, "data", "vm1_classes.csv"), encoding="utf8"))}; NAMES.setdefault(14, "Cintorín")
