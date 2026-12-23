@@ -2,6 +2,8 @@
 """Independent audit of fresh cadastral boundaries, elevation grids and historical rasters."""
 import argparse
 import csv
+from pathlib import Path
+import tempfile
 import time
 
 import numpy as np
@@ -10,6 +12,7 @@ from osgeo import ogr, gdal
 from terrain_sources import WORK, sites
 from terrain_audit import read_json
 from terrain_batch import metadata
+from raster_io import clip_to_boundary
 
 gdal.UseExceptions()
 ogr.UseExceptions()
@@ -43,6 +46,31 @@ def grid_summary(layer, path):
     if not good.any():
         raise ValueError(f"{path.name}: empty raster inside project")
     return round(100 * good.mean(), 4), values[good]
+
+
+def check_clips(root):
+    """Compare every clipped pixel to an independent mask of the full source raster."""
+    gpkg = root / "data" / (root.name + ".gpkg")
+    db = ogr.Open(str(gpkg))
+    layer = db.GetLayerByName("obvod")
+    names = ("dmr_10m", "expozicia_10m", "dlzka_svahu", "sklon_deg", "hillshade")
+    sizes = {}
+    with tempfile.TemporaryDirectory(dir=WORK / "_tests") as tmp:
+        for name in names:
+            src = root / "data/raster" / (name + ".tif")
+            dst = Path(tmp) / (name + ".tif")
+            sizes[name] = clip_to_boundary(src, dst, gpkg)
+            coverage, full = grid_summary(layer, src)
+            clipped = gdal.Open(str(dst))
+            band = clipped.GetRasterBand(1)
+            data = band.ReadAsArray()
+            values = data[data != band.GetNoDataValue()]
+            band = clipped = None
+            if coverage != 100 or full.size != sizes[name] or not np.array_equal(full, values):
+                raise ValueError(f"{name}: clipped values differ from full raster")
+    if len({sizes[name] for name in names[:-1]}) != 1:
+        raise ValueError("10 m masks have different cell counts")
+    return sizes
 
 
 def inspect(root, kod):
@@ -90,10 +118,32 @@ def inspect(root, kod):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--verify-clips", action="store_true",
+                        help="After preparation, compare every clipped grid to its source")
     args = parser.parse_args()
     order = sites()
     out = WORK / "_tests" / "terrain.csv"
     out.parent.mkdir(exist_ok=True, parents=True)
+    if args.verify_clips:
+        if args.watch:
+            parser.error("Use --verify-clips after --watch has finished")
+        destination = out.with_name("clip_checks.csv")
+        errors = []
+        with destination.with_suffix(".tmp").open("w", encoding="utf-8-sig", newline="") as stream:
+            names = ["site", "dmr_10m", "expozicia_10m", "dlzka_svahu", "sklon_deg", "hillshade", "error"]
+            writer = csv.DictWriter(stream, fieldnames=names, delimiter=";")
+            writer.writeheader()
+            for site in order:
+                try:
+                    row = dict(site=site, **check_clips(WORK / site))
+                except (OSError, ValueError, RuntimeError, AttributeError) as exc:
+                    errors.append(site)
+                    row = dict(site=site, error=str(exc))
+                writer.writerow(row)
+                print(row, flush=True)
+        destination.with_suffix(".tmp").replace(destination)
+        print("Verified clips", len(order) - len(errors), "failures", errors)
+        return int(bool(errors))
     records = {site: {"site": site, "ku": metadata(site)["ku"], "kod": metadata(site)["kod"]} for site in order}
     previous = {}
     while not (WORK / "PAUSE_inspect").exists():
