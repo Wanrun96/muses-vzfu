@@ -112,6 +112,21 @@ class PartitionTests(unittest.TestCase):
             self.assertTrue(np.array_equal(grid.ReadAsArray(), expected))
             grid = None
 
+    def test_coverage_counts_overlaps_once_and_ignores_touching_polygons(self):
+        from build_helpers import add_feature, memory_layer, source_coverage
+        from qgis.core import QgsGeometry, QgsRectangle
+
+        boundary = QgsGeometry.fromRect(QgsRectangle(0, 0, 10, 10))
+        layer = memory_layer("MultiPolygon", "source", [("name", "string")])
+        self.assertEqual(source_coverage(layer, boundary)["percent"], 0)
+        for start, stop in ((-1, 4), (2, 8), (10, 12)):
+            part = QgsGeometry.fromRect(QgsRectangle(start, 0, stop, 10))
+            add_feature(layer, part, ["test"])
+        info = source_coverage(layer, boundary)
+        self.assertAlmostEqual(info["percent"], 80)
+        self.assertAlmostEqual(info["uncovered_ha"], 0.002)
+        self.assertEqual(info["features"], 2)
+
     def test_historical_zero_rows_survive_geotiff_roundtrip(self):
         import numpy as np
         from osgeo import gdal

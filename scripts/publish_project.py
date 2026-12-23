@@ -8,6 +8,7 @@ import shutil
 import sys
 
 from common import CRS, GPKG, KU, RAST, ROOT, SITE, TAB, cfg, gpkg_layer
+from build_helpers import source_coverage
 from review_store import compare
 from qgis.core import (
     Qgis, QgsCategorizedSymbolRenderer, QgsFillSymbol, QgsLineSymbol, QgsProject,
@@ -164,6 +165,9 @@ def report(target, count):
     unknown = sum(f.geometry().area() for f in gpkg_layer("hist_vyuzitie").getFeatures()
                   if str(f["kat"]).startswith("nerozpoznané"))
     area = ppv["boundary_m2"] / 10000
+    boundary = next(gpkg_layer("obvod").getFeatures()).geometry()
+    geological_layers = ("geologia50", "igr50", "hg50_vrchny", "kvarter", "hgr", "ig_rajon_atlas")
+    coverage = {key: source_coverage(gpkg_layer(key), boundary) for key in geological_layers}
     checks = [
         "Overiť hranicu obvodu u zadávateľa." if DERIVED else "Skontrolovať súlad hranice so zadaním.",
         "Porovnať prvky MÚSES s okresným RÚSES a podkladmi ŠOP SR.",
@@ -172,6 +176,8 @@ def report(target, count):
     if unknown:
         checks.append(f"Na historickej mape overiť nerozpoznané plochy ({unknown / 10000:.2f} ha).")
     checks.extend(f"Zdroj {name} neobsahoval prvky v rozsahu dotazu." for name, n in source_counts.items() if not n)
+    checks.extend(f"Vrstva {key} má prvky v okolí, v obvode však nepokrýva žiadnu plochu."
+                  for key, values in coverage.items() if source_counts[key] and not values["features"])
     decisions = compare(WORK, GPKG)
     if decisions:
         checks.append("Mapy a bilancie vychádzajú z výpočtu. Posúdené varianty sú uložené samostatne.")
@@ -192,6 +198,13 @@ def report(target, count):
         "|---|---:|---:|---:|",
         *[f"| {label} | {data['missing_m2']:.3f} | {data['overlap_m2']:.3f} | {data['outside_m2']:.3f} |"
           for label, data in (("PPV", ppv), ("Historické využitie", history))],
+        "", "## Pokrytie obvodu plošnými vrstvami ŠGÚDŠ", "",
+        "Plocha je zjednotením prienikov prvkov s obvodom. Ak vrstva časť obvodu nepokrýva, "
+        "nenasvedčuje to samo osebe neprítomnosti javu.", "",
+        "| Vrstva | Pokrytie (%) | Pokrytá plocha (ha) | Bez pokrytia (ha) |",
+        "|---|---:|---:|---:|",
+        *[f"| {key} | {v['percent']:.2f} | {v['covered_ha']:.3f} | {v['uncovered_ha']:.3f} |"
+          for key, v in coverage.items()],
         "", "## Odborné a terénne overenie", "", *["- " + item for item in checks],
         *[f"- {issue['code']} ({issue['layer']}, FID {issue['fid']}) — {issue['reason']}."
           for issue in network["issues"]],
@@ -208,7 +221,7 @@ def report(target, count):
     qa.write_json(TABLES / "project_qa.json", dict(
         generated_utc=qa.now(), project=target.name, layers=count, derived_boundary=DERIVED,
         unknown_history_ha=unknown / 10000, area_ha=area, notes=checks, issues=network["issues"],
-        decisions=decisions,
+        decisions=decisions, geological_coverage=coverage,
         outputs={p.relative_to(WORK).as_posix(): qa.digest(p)
                  for p in (target, WORK / "sprava.md", *qa.snapshot(WORK / "mapy"))},
     ))

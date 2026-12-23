@@ -65,8 +65,12 @@ def layer_geometry(geometry, kind):
     result = union_geometries(list(_matching_parts(geometry, kind)))
     if result.lastError():
         raise ValueError(result.lastError())
-    if kind == Qgis.GeometryType.Polygon and abs(result.area() - geometry.area()) > 0.01:
-        raise ValueError("Area changed while extracting polygon parts")
+    if kind == Qgis.GeometryType.Polygon:
+        # A boundary-only intersection has no polygon parts. QGIS reports
+        # area -1 on the null geometry returned by the empty union.
+        area = 0.0 if result.isEmpty() else result.area()
+        if abs(area - max(0.0, geometry.area())) > 0.01:
+            raise ValueError("Area changed while extracting polygon parts")
     return result
 
 
@@ -111,6 +115,27 @@ def partition_metrics(boundary, features):
                 missing_m2=uncovered.area(), outside_m2=outside.area(),
                 overlap_m2=max(0.0, sum(g.area() for g in geoms)-combined.area()),
                 features=len(geoms))
+
+
+def source_coverage(layer, boundary):
+    """Measure the union of observations within a project, ignoring boundary-only contacts."""
+    from qgis.core import QgsFeatureRequest
+
+    if boundary.isEmpty() or boundary.area() <= 0 or layer.geometryType() != Qgis.GeometryType.Polygon:
+        raise ValueError(f"{layer.name()}: expected polygons and a non-empty project")
+    request = QgsFeatureRequest().setFilterRect(boundary.boundingBox()).setNoAttributes()
+    pieces = []
+    for feature in layer.getFeatures(request):
+        part = layer_geometry(feature.geometry().intersection(boundary), Qgis.GeometryType.Polygon)
+        if not part.isEmpty() and part.area() > 0:
+            pieces.append(part)
+    combined = union_geometries(pieces)
+    if combined.lastError() or (pieces and combined.isEmpty()):
+        raise ValueError(f"{layer.name()}: failed to measure coverage")
+    area = combined.area() if pieces else 0.0
+    return dict(features=len(pieces), covered_ha=area / 1e4,
+                uncovered_ha=max(0.0, boundary.area() - area) / 1e4,
+                percent=100 * area / boundary.area())
 
 
 def validate_partition(layer, boundary, report_path, tolerance_m2=1.0):

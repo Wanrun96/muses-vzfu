@@ -12,6 +12,8 @@ Súbor `tabulky/vm1_qa.json` porovnáva každý druh využitia s počtom buniek 
 
 Pri oreze reliéfu sa pôvodná hranica bez zjednodušenia prenesie priamo na mriežku každého rastra. Skript zachováva hodnoty buniek a kontroluje ich po zápise. Pri WMS sa všetkých 25 vrstiev ZBGIS po prevode na polygóny znovu otvorí. Platná maska bez označených buniek má v GeoPackage zodpovedajúcu prázdnu vrstvu.
 
+V správe a v poli `geological_coverage` súboru `project_qa.json` sa uvádza plocha pokrytá jednotlivými polygónovými vrstvami ŠGÚDŠ. Prekrývajúce sa plochy sa započítajú raz. Prvky, ktoré sa obvodu iba dotýkajú, k výmere neprispievajú. Územie bez údajov si vyžaduje overenie u poskytovateľa.
+
 Na mapách širších vzťahov sa prehľadová mapka, severka a mierka presunú do voľného priestoru medzi poznámkami a údajmi o projekte, ak by prekrývali obsah mapy a zmestia sa spolu do panelu. Pri nedostatku miesta sa zachová poloha v mapovom poli a prípadné prekrytie podkladu sa uvedie v zázname kontroly.
 
 ## Nová séria z aktuálnych služieb
