@@ -8,6 +8,7 @@ from osgeo import gdal, ogr, osr
 gdal.UseExceptions()
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import ROOT, RAW, RAST, GPKG, TAB, BBOX, cfg
+from vm1_grid import clean, counts
 WMSD = os.path.join(RAW, "wms")
 X0, Y0, X1, Y1 = BBOX
 W, H = int(X1 - X0), int(Y1 - Y0)
@@ -41,13 +42,6 @@ def close(a, r):
 
 def dil(a, r):
     return ndi.binary_dilation(a, ndi.generate_binary_structure(2, 1), iterations=r)
-
-def clean(a, minpix):
-    lab, n = ndi.label(a)
-    if n == 0: return a
-    sz = ndi.sum(a, lab, range(1, n + 1))
-    keep = np.zeros(n + 1, bool); keep[1:] = sz >= minpix
-    return keep[lab]
 
 obvod = rast("obvod")
 if not obvod.any():
@@ -104,14 +98,22 @@ put(m("ulica"), 16)
 put(dil(m("cesta123"), 1), 15)
 lu[(lu == 0) & obvod] = 18
 lu[~obvod] = 0
-# remove 1-2 px speckles by majority filter on small isolated pixels
+area_cells = int(obvod.sum())
+tot = area_cells / 1e4
+cells = counts(lu, len(CLASSES) + 1)
+if cells[1:].sum() != area_cells:
+    raise RuntimeError("VM1 cells do not cover the project")
+del obvod
 out = os.path.join(RAST, "vm1_landuse.tif")
 ds = gdal.GetDriverByName("GTiff").Create(out, W, H, 1, gdal.GDT_Byte, ["COMPRESS=DEFLATE"])
 ds.SetGeoTransform(GT); ds.SetProjection(srs.ExportToWkt()); b = ds.GetRasterBand(1)
 ct = gdal.ColorTable()
 for c, n, col in CLASSES:
     ct.SetColorEntry(c, tuple(int(col[i:i + 2], 16) for i in (1, 3, 5)) + (255,))
-b.SetColorTable(ct); b.WriteArray(lu); b.SetNoDataValue(0); ds.FlushCache()
+b.SetColorTable(ct); b.SetNoDataValue(0); b.WriteArray(lu); ds.FlushCache()
+del lu
+if not np.array_equal(counts(b.ReadAsArray(), len(cells)), cells):
+    raise RuntimeError("VM1 class counts changed while saving the raster")
 
 # polygonize
 drv = ogr.GetDriverByName("GPKG"); g = drv.Open(GPKG, 1)
@@ -122,9 +124,8 @@ if gdal.Polygonize(b, b, lyr, 0, []) != 0 or lyr.GetFeatureCount() == 0:
 g = None; ds = None
 # area table
 rows = []
-tot = obvod.sum() / 1e4
 for c, n, col in CLASSES:
-    a = (lu == c).sum() / 1e4
+    a = int(cells[c]) / 1e4
     rows.append((c, n, round(a, 2), round(100 * a / tot, 2)))
 with open(os.path.join(TAB, "VM1_bilancia_sucasne_vyuzitie.csv"), "w", newline="", encoding="utf-8-sig") as f:
     w = csv.writer(f, delimiter=";"); w.writerow(["kód", "kategória SKŠ", "výmera (ha)", "podiel (%)"])
@@ -134,4 +135,4 @@ for r in rows: print(r)
 print("total", tot)
 csvp = os.path.join(ROOT, "data", "vm1_classes.csv")
 with open(csvp, "w", newline="", encoding="utf-8") as f:
-    w = csv.writer(f); [w.writerow(x) for x in CLASSES if (lu == x[0]).sum() > 0]
+    csv.writer(f).writerows(x for x in CLASSES if cells[x[0]])

@@ -8,6 +8,8 @@ Hranica odvodená z katastra a zastavaných plôch OSM je orientačná. Presný 
 
 Skript kontroluje zápis do GeoPackage, celistvosť PPV a historického využitia, bilanciu SZO a nové výstupy všetkých 39 listov. Každý beh má vlastný `log/run_*.json` a textový log. Pri chybe je návratový kód nenulový. Po oprave zdroja sa dá pokračovať od chybného kroku, napríklad `run.bat --site modra --from stiahnut`. Pri voľbe `--steps mapy` vzniknú iba mapové výstupy. Správu a projekt doplní `--steps projekt`.
 
+Súbor `tabulky/vm1_qa.json` porovnáva každý druh využitia s počtom buniek na metrovej mriežke. Rozdiel nad 0,01 m² pri ktorejkoľvek triede po prevode na polygóny zastaví ďalšie spracovanie. Pri výpočte obvodu sa spoja aj úseky hraníc z viacerých častí relácie OSM. Výmera po vonkajšej hranici zahŕňa samostatné časti a výmera vylúčených plôch zohľadňuje ostrovy vnútri enkláv.
+
 ## Nová séria z aktuálnych služieb
 
 Použite samostatný klon alebo pracovný strom Git bez predchádzajúcich údajov v `work`. Všetky príkazy spúšťajte z koreňa repozitára cez Python QGIS. Vo Windows možno použiť PowerShell.

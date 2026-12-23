@@ -33,14 +33,16 @@ def raster_mask_layer(name="obvod"):
     """Mask layer for gdal:cliprasterbymasklayer. GDAL checks the cutline after converting it to pixel
     coordinates; near-touching vertices of a valid obvod then become a self-intersection and the clip
     comes out empty (Žolná, Pečovská Nová Ves). Simplifying by 1 m keeps the area and avoids that."""
+    from build_helpers import add_feature
     src = gpkg_layer(name)
     mask = QgsVectorLayer("MultiPolygon?crs=" + src.crs().authid(), name + "_mask", "memory")
-    feats = []
     for f in src.getFeatures():
         g = f.geometry().simplify(1.0).makeValid()
-        if not g.isEmpty():
-            nf = QgsFeature(); nf.setGeometry(g); feats.append(nf)
-    mask.dataProvider().addFeatures(feats)
+        if g.isEmpty() or g.area() <= 0:
+            raise ValueError(f"{name}: mask geometry lost during simplification")
+        add_feature(mask, g, [])
+    if not mask.featureCount() or mask.featureCount() != src.featureCount():
+        raise RuntimeError(f"{name}: incomplete raster cutline")
     return mask
 
 
