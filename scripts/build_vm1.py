@@ -17,7 +17,7 @@ srs = osr.SpatialReference(); srs.ImportFromEPSG(5514)
 def m(name):
     p = os.path.join(WMSD, name + ".tif")
     if not os.path.exists(p):
-        print("  !! missing WMS mask", name, "(fetch_wms.py) – treated as empty"); return np.zeros((H, W), bool)
+        raise FileNotFoundError(f"Missing WMS mask {name}: rerun fetch_wms.py")
     a = gdal.Open(p).ReadAsArray().astype(bool)
     assert a.shape == (H, W), (name, a.shape)
     return a

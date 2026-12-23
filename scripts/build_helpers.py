@@ -7,7 +7,7 @@ first, as before. Geometry is in EPSG:5514.
 """
 import csv
 
-from qgis.core import QgsFeature, QgsGeometry, QgsVectorLayer
+from qgis.core import Qgis, QgsFeature, QgsGeometry, QgsVectorLayer, QgsWkbTypes
 
 
 def union_geometries(geometries):
@@ -31,12 +31,86 @@ def memory_layer(geometry_type, name, fields):
     return QgsVectorLayer("%s?crs=EPSG:5514&%s" % (geometry_type, field_spec), name, "memory")
 
 
+def _matching_parts(geometry, kind):
+    """Descend into mixed, possibly nested GEOS collections."""
+    if geometry.isEmpty():
+        return
+    if geometry.type() == kind:
+        yield geometry
+    elif QgsWkbTypes.flatType(geometry.wkbType()) == QgsWkbTypes.GeometryCollection:
+        for part in geometry.asGeometryCollection():
+            yield from _matching_parts(part, kind)
+
+
+def layer_geometry(geometry, kind):
+    """Strip lower-dimensional overlay remnants without discarding polygon area."""
+    if geometry.lastError():
+        raise ValueError(geometry.lastError())
+    if geometry.isEmpty() or geometry.type() == kind:
+        return geometry
+    result = union_geometries(list(_matching_parts(geometry, kind)))
+    if result.lastError():
+        raise ValueError(result.lastError())
+    if kind == Qgis.GeometryType.Polygon and abs(result.area() - geometry.area()) > 0.01:
+        raise ValueError("Area changed while extracting polygon parts")
+    return result
+
+
 def add_feature(layer, geometry, attributes):
-    """Add one feature to ``layer`` as it is (no conversion of the geometry type)."""
+    """Check each write. Overlay contacts of zero target dimension are not features."""
+    geometry = layer_geometry(geometry, layer.geometryType())
+    if geometry.isEmpty():
+        return
+    if not QgsWkbTypes.isMultiType(layer.wkbType()) and geometry.isMultipart():
+        for part in geometry.asGeometryCollection():
+            add_feature(layer, part, attributes)
+        return
+    if QgsWkbTypes.isMultiType(layer.wkbType()) and not geometry.isMultipart():
+        geometry = QgsGeometry(geometry)
+        if not geometry.convertToMultiType():
+            raise ValueError(f"{layer.name()}: cannot convert single to multipart")
     feature = QgsFeature(layer.fields())
     feature.setGeometry(geometry)
     feature.setAttributes(attributes)
-    layer.dataProvider().addFeatures([feature])
+    provider = layer.dataProvider()
+    ok, written = provider.addFeatures([feature])
+    if not ok or len(written) != 1:
+        raise RuntimeError(f"{layer.name()}: failed to write {attributes[:1]}: {provider.errors()}")
+
+
+def partition_metrics(boundary, features):
+    """Coverage of a polygon partition after storage, in square metres."""
+    geoms = [f.geometry() for f in features]
+    if boundary.isEmpty() or boundary.area() <= 0 or not geoms:
+        raise ValueError("Empty partition or boundary")
+    if any(g.isEmpty() or g.type() != Qgis.GeometryType.Polygon for g in geoms):
+        raise ValueError("Expected non-empty polygons")
+    combined = union_geometries(geoms)
+    if combined.isEmpty() or combined.lastError():
+        raise ValueError("Invalid polygon union: " + combined.lastError())
+    uncovered = boundary.difference(combined)
+    outside = combined.difference(boundary)
+    for result in (uncovered, outside):
+        if result.lastError():
+            raise ValueError(result.lastError())
+    return dict(boundary_m2=boundary.area(), covered_m2=combined.area()-outside.area(),
+                missing_m2=uncovered.area(), outside_m2=outside.area(),
+                overlap_m2=max(0.0, sum(g.area() for g in geoms)-combined.area()),
+                features=len(geoms))
+
+
+def validate_partition(layer, boundary, report_path, tolerance_m2=1.0):
+    """Audit the re-opened GeoPackage, not only the in-memory features."""
+    import json
+    from pathlib import Path
+    result = partition_metrics(boundary, layer.getFeatures())
+    passed = all(result[key] <= tolerance_m2 for key in ("missing_m2", "outside_m2", "overlap_m2"))
+    result.update(layer=layer.name(), passed=passed, tolerance_m2=tolerance_m2)
+    Path(report_path).write_text(json.dumps(result, indent=2), encoding="utf-8")
+    if not passed:
+        raise RuntimeError(f"{layer.name()}: partition check failed: {result}")
+    print("Partition checked", layer.name(), result)
+    return result
 
 
 def write_semicolon_csv(path, header, rows):

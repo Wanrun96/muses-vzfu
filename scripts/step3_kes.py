@@ -49,16 +49,14 @@ Scur = np.vectorize(lambda k: S.get(int(k), 1))(VM).astype(float)
 if os.path.exists(os.path.join(RAST, "ihlic_mask.tif")) and cfg("kes.ihlicnany", True):
     _w = gdal.Warp("", os.path.join(RAST, "ihlic_mask.tif"), format="MEM", outputBounds=(X0, Y1 - H * R, X0 + W * R, Y1), xRes=R, yRes=R, resampleAlg="near")
     IH = (_w.ReadAsArray() == 1) & (VM == 5)
-    # check if conifers are native in PPV: if so, do not penalize to S=3
-    ppv_native_conif = False
-    for rule in ppv_rules():
-        drv = rule.get("dreviny", "")
-        if any(c in drv.lower() for c in ["smrek", "jedľa", "borovica", "ihličnan"]):
-            ppv_native_conif = True
-            break
-    if ppv_native_conif:
-        print("Conifers detected as native in PPV – not penalizing to S=3")
-        IH = np.zeros(VM.shape, bool)
+    # Apply the native-conifer exception only inside the matching PPV units.
+    native_codes = {
+        rule["kod"] for rule in ppv_rules()
+        if any(tree in rule.get("dreviny", "").lower() for tree in ("smrek", "jedľa", "borovica", "ihličnan"))
+    }
+    native = [(f.geometry(), 1) for f in gpkg_layer("ppv").getFeatures() if f["kod"] in native_codes]
+    if native:
+        IH &= rast_geoms(native) == 0
 else:
     IH = np.zeros(VM.shape, bool)
 Scur[IH] = 3
@@ -104,8 +102,7 @@ with open(os.path.join(ROOT, "tabulky", "KES.csv"), "w", newline="", encoding="u
     w.writerow(["kód VM 1", "kategória SKŠ", "výmera (ha)", "stupeň ES (S)", "S × p"])
     for k in sorted(S):
         if cur[k] > 0.005:
-            # TODO (FIX-3.8): generate forest type description from PPV instead of hardcoded text
-            nm = NAMES.get(k, "") + (" – listnaté a zmiešané s prevahou listnáčov" if k == 5 else "")
+            nm = NAMES.get(k, "")
             w.writerow([k, nm, round(cur[k], 2), S[k], round(S[k] * cur[k], 2)])
         if k == 5 and ih_ha > 0: w.writerow(["5i", "Lesné pozemky – porasty s prevahou ihličnanov (ortofoto, overiť v LHP)", round(ih_ha, 2), 3, round(3 * ih_ha, 2)])
     w.writerow(["", "Spolu", round(p, 2), "", round(kc * p, 2)])

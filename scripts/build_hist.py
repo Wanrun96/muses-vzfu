@@ -6,6 +6,7 @@
 import csv
 from osgeo import gdal, ogr
 from common import *
+from build_helpers import add_feature, layer_geometry, validate_partition
 
 obv = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("obvod").getFeatures()]).makeValid()
 ds = gdal.Open(os.path.join(RAST, "hist_trieda.tif")); b = ds.GetRasterBand(1)
@@ -45,16 +46,10 @@ def add(kat, g):
     # difference and the arable remainder disappeared (12/2026: 15 of 71 sites, 0 ha arable)
     g = g.makeValid().intersection(obv)
     if not done.isEmpty(): g = g.difference(done.makeValid())
-    # overlays may return a GeometryCollection (polygons plus slivers/lines); a MultiPolygon layer silently
-    # rejects it, which is how the arable remainder was lost (E12): keep the polygon parts only
-    if not g.isEmpty() and QgsWkbTypes.flatType(g.wkbType()) not in (QgsWkbTypes.Polygon, QgsWkbTypes.MultiPolygon):
-        polys = [p for p in g.asGeometryCollection() if p.type() == QgsWkbTypes.PolygonGeometry]
-        g = QgsGeometry.unaryUnion(polys) if polys else QgsGeometry()
-    if g.isEmpty() or g.area() < 100: return
-    g.convertToMultiType()
-    f = QgsFeature(hv.fields()); f.setGeometry(g); f.setAttributes([kat, g.area() / 1e4])
-    if not hv.dataProvider().addFeatures([f])[0]:
-        raise RuntimeError("hist_vyuzitie: could not store %s (%s)" % (kat, QgsWkbTypes.displayString(g.wkbType())))
+    g = layer_geometry(g, QgsWkbTypes.PolygonGeometry)
+    if g.isEmpty():
+        return
+    add_feature(hv, g, [kat, g.area() / 1e4])
     done = g if done.isEmpty() else done.combine(g).makeValid()
 add("vodné toky", bv)
 add("zastavané plochy (domy, dvory)", zast)
@@ -63,6 +58,7 @@ add("lúky a pasienky", luky)
 add(NEROZP, necit)
 add("orná pôda", obv)
 save(hv, "hist_vyuzitie")
+validate_partition(gpkg_layer("hist_vyuzitie"), obv, os.path.join(TAB, "history_qa.json"))
 A = {}
 for f in hv.getFeatures(): A[f["kat"]] = A.get(f["kat"], 0) + f["vymera_ha"]
 print({k: round(v, 1) for k, v in A.items()}, "sum", round(sum(A.values()), 2))
@@ -86,5 +82,5 @@ with open(os.path.join(TAB, "B_UM7_historicke_vs_sucasne.csv"), "w", newline="",
               "nerozpoznané (III. VM nečitateľná)"]:
         w.writerow([k, round(hist[k], 1), round(100 * hist[k] / tot, 1), round(cur.get(k, 0), 1), round(100 * cur.get(k, 0) / tot, 1),
                     round(cur.get(k, 0) - hist[k], 1)])
-    w.writerow(["Spolu", round(sum(hist.values()), 1), 100.0, round(tot, 1), 100.0, round(tot - sum(hist.values()), 1)])
+    w.writerow(["Spolu", round(sum(hist.values()), 1), round(100 * sum(hist.values()) / tot, 1), round(tot, 1), 100.0, round(tot - sum(hist.values()), 1)])
 print("table written", {k: round(v, 1) for k, v in cur.items()})

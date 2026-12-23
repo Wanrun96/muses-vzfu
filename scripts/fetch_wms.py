@@ -25,8 +25,13 @@ srs = osr.SpatialReference(); srs.ImportFromEPSG(5514)
 
 def fetch_layer(svc, lid, name):
     tif = os.path.join(WMSD, name + ".tif")
-    if os.path.exists(tif): return tif
     W = int((X1 - X0) / RES); H = int((Y1 - Y0) / RES)
+    if os.path.exists(tif):
+        cached = gdal.Open(tif)
+        if (cached and (cached.RasterXSize, cached.RasterYSize) == (W, H)
+                and cached.GetGeoTransform() == (X0, RES, 0, Y1, 0, -RES)):
+            return tif
+        cached = None
     mask = np.zeros((H, W), np.uint8)
     for ty in range(0, H, TILE):
         for tx in range(0, W, TILE):
@@ -38,8 +43,9 @@ def fetch_layer(svc, lid, name):
             data = get((B % ("vegetacia" if svc == "veg" else svc)) + "?" + urllib.parse.urlencode(q), timeout=300)
             gdal.FileFromMemBuffer("/vsimem/t.png", data)
             ds = gdal.Open("/vsimem/t.png")
-            if ds is None:
-                print("bad tile", name, data[:200]); continue
+            if ds is None or (ds.RasterXSize, ds.RasterYSize) != (w, h):
+                gdal.Unlink("/vsimem/t.png")
+                raise RuntimeError(f"Invalid WMS tile {name} ({tx}, {ty})")
             if ds.RasterCount >= 4:
                 a = ds.GetRasterBand(4).ReadAsArray()
                 m = a > 40
@@ -55,9 +61,10 @@ def fetch_layer(svc, lid, name):
             mask[ty:ty + h, tx:tx + w] = m.astype(np.uint8)
             ds = None; gdal.Unlink("/vsimem/t.png")
     drv = gdal.GetDriverByName("GTiff")
-    o = drv.Create(tif, W, H, 1, gdal.GDT_Byte, ["COMPRESS=DEFLATE"])
+    o = drv.Create(tif + ".part", W, H, 1, gdal.GDT_Byte, ["COMPRESS=DEFLATE"])
     o.SetGeoTransform((X0, RES, 0, Y1, 0, -RES)); o.SetProjection(srs.ExportToWkt())
     o.GetRasterBand(1).WriteArray(mask); o.GetRasterBand(1).SetNoDataValue(0); o = None
+    os.replace(tif + ".part", tif)
     print(name, "pixels", int(mask.sum()))
     return tif
 
@@ -67,10 +74,13 @@ def polygonize(tif, name):
     out = drv.Open(GP, 1) if os.path.exists(GP) else drv.CreateDataSource(GP)
     if out.GetLayerByName(name): out.DeleteLayer(name)
     lyr = out.CreateLayer(name, srs, ogr.wkbPolygon); lyr.CreateField(ogr.FieldDefn("v", ogr.OFTInteger))
-    gdal.Polygonize(band, band, lyr, 0, [], callback=None)
+    if gdal.Polygonize(band, band, lyr, 0, [], callback=None) != 0:
+        raise RuntimeError("GDAL failed to polygonize " + name)
     print("  polys", name, lyr.GetFeatureCount()); out = None
 
 if __name__ == "__main__":
+    gdal.UseExceptions()
+    failed = []
     sel = sys.argv[1:]
     for svc, items in JOBS.items():
         for lid, name in items:
@@ -79,3 +89,6 @@ if __name__ == "__main__":
                 t = fetch_layer(svc, lid, name); polygonize(t, name)
             except Exception as e:
                 print("FAIL", name, e)
+                failed.append(name)
+    if failed:
+        raise SystemExit("Missing WMS layers: " + ", ".join(failed))

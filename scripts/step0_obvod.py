@@ -4,6 +4,7 @@
 # The shp may contain polygons (holes = excluded areas) or boundary lines (polygonized first).
 import csv
 from common import *
+from build_helpers import add_feature
 
 src = QgsVectorLayer(SRC_OBVOD, "src", "ogr")
 if not src.isValid():
@@ -29,16 +30,17 @@ else:
     net = g
 
 obv = QgsVectorLayer("MultiPolygon?crs=EPSG:5514&field=nazov:string&field=vymera_ha:double", "obvod", "memory")
-f = QgsFeature(obv.fields()); f.setGeometry(net); f.setAttributes([NAME, net.area() / 1e4])
-obv.dataProvider().addFeatures([f]); save(obv, "obvod")
+if net.isEmpty() or net.area() <= 0 or not net.isGeosValid():
+    raise RuntimeError("Empty or invalid project boundary")
+add_feature(obv, net, [NAME, net.area() / 1e4])
+save(obv, "obvod")
 vyl = QgsVectorLayer("Polygon?crs=EPSG:5514&field=id:int&field=vymera_ha:double&field=inside:int", "vylucene", "memory")
-out = []
 for i, h in enumerate(holes, 1):
-    q = QgsFeature(vyl.fields()); q.setGeometry(h); q.setAttributes([i, h.area() / 1e4, int(outer.contains(h.pointOnSurface()))]); out.append(q)
-vyl.dataProvider().addFeatures(out); save(vyl, "vylucene")
+    add_feature(vyl, h, [i, h.area() / 1e4, int(outer.contains(h.pointOnSurface()))])
+save(vyl, "vylucene")
 oc = QgsVectorLayer("Polygon?crs=EPSG:5514&field=nazov:string&field=vymera_ha:double", "obvod_cast", "memory")
 for gg in sep:
-    q = QgsFeature(oc.fields()); q.setGeometry(gg); q.setAttributes(["samostatná časť obvodu PPÚ", gg.area() / 1e4]); oc.dataProvider().addFeatures([q])
+    add_feature(oc, gg, ["samostatná časť obvodu PPÚ", gg.area() / 1e4])
 save(oc, "obvod_cast")
 c = outer.centroid().asPoint()
 rows = [["ukazovateľ", "hodnota"],
@@ -53,8 +55,9 @@ rows = [["ukazovateľ", "hodnota"],
         ["rozsah Y (S-JTSK)", "%.0f – %.0f" % (net.boundingBox().yMinimum(), net.boundingBox().yMaximum())],
         ["centroid", "%.0f; %.0f" % (c.x(), c.y())]]
 if not sep: rows.pop(4)
-w = csv.writer(open(os.path.join(TAB, "obvod_vymery.csv"), "w", encoding="utf-8-sig", newline=""), delimiter=";")
-w.writerows(rows)
+with open(os.path.join(TAB, "obvod_vymery.csv.tmp"), "w", encoding="utf-8-sig", newline="") as stream:
+    csv.writer(stream, delimiter=";").writerows(rows)
+os.replace(os.path.join(TAB, "obvod_vymery.csv.tmp"), os.path.join(TAB, "obvod_vymery.csv"))
 for r in rows: print(*r, sep=" | ")
 print("holes ha", [round(h.area() / 1e4, 3) for h in holes], "separate parts ha", [round(g.area() / 1e4, 3) for g in sep])
 tr = QgsCoordinateTransform(CRS, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())

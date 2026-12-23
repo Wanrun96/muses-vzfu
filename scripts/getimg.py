@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Download WMS preview images of the obvod for interpretation
 import sys, os, urllib.parse
+import io
+from PIL import Image
 sys.path.insert(0, os.path.dirname(__file__))
 from fetch import get, RAW
 from site_cfg import BBOX
@@ -15,15 +17,21 @@ def caps(u):
     x = get(u + "?service=WMS&request=GetCapabilities").decode("utf8", "ignore")
     return re.findall(r"<Name>(?:<!\[CDATA\[)?([^<\]]*)", x)
 for k in (sys.argv[1:] or ["hm3", "zmsr", "orto"]):
-    if os.path.exists(os.path.join(D, k + ".jpg")): print("skip", k); continue
+    target = os.path.join(D, k + ".jpg")
+    w, h = int(round((X1 - X0) / 2)), int(round((Y1 - Y0) / 2))
+    if os.path.exists(target):
+        try:
+            with Image.open(target) as cached:
+                cached.load()
+                if cached.size == (w, h):
+                    print("skip", k)
+                    continue
+        except OSError:
+            pass
     u, l = SV[k]
     if l is None:
         n = caps(u); print(k, n); l = n[1]
-    px = int(round((X1 - X0) / 2))     # 2 m / px
-    w = px; h = int(px * (Y1 - Y0) / (X1 - X0))
     # WMS mozaika z dlaždíc s rozmerom najviac 2000 px.
-    from PIL import Image
-    import io
     T = 2000; mos = Image.new("RGB", (w, h), "white"); sx = (X1 - X0) / w; sy = (Y1 - Y0) / h
     for ty in range(0, h, T):
         for tx in range(0, w, T):
@@ -33,8 +41,12 @@ for k in (sys.argv[1:] or ["hm3", "zmsr", "orto"]):
                  "BBOX": "%f,%f,%f,%f" % (bx0, by1 - th * sy, bx0 + tw * sx, by1), "WIDTH": tw, "HEIGHT": th, "FORMAT": "image/jpeg"}
             data = get(u + "?" + urllib.parse.urlencode(q), timeout=300)
             try:
-                mos.paste(Image.open(io.BytesIO(data)).convert("RGB"), (tx, ty))
-            except Exception:
+                tile = Image.open(io.BytesIO(data))
+                if tile.size != (tw, th):
+                    raise ValueError(f"WMS {k}: invalid tile dimensions {tile.size}")
+                mos.paste(tile.convert("RGB"), (tx, ty))
+            except OSError:
                 raise SystemExit("WMS %s vrátil chybu: %s" % (k, data[:300]))
-    mos.save(os.path.join(D, k + ".jpg"), quality=92)
+    mos.save(target + ".part", format="JPEG", quality=92)
+    os.replace(target + ".part", target)
     print(k, w, h)

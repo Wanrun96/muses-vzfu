@@ -5,6 +5,7 @@ import os, sys, json, urllib.request, urllib.parse, time
 sys.path.insert(0, os.path.dirname(__file__))
 from fetch import get, overpass_query, RAW, X0, Y0, X1, Y1
 from site_cfg import DMR_EXT, cfg, qgis_paths
+from osgeo import gdal
 from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem as CRS, QgsProject, QgsRectangle, QgsApplication
 
 QgsApplication.setPrefixPath(qgis_paths()[0], True)
@@ -33,7 +34,13 @@ if "dmr" in what:
              ("subset", "N(%f,%f)" % (r.yMinimum(), r.yMaximum())), ("SCALEFACTOR", "0.5")]
         url = "https://inspirews.skgeodesy.sk/geoserver/el/ows?" + urllib.parse.urlencode(q)
         data = get(url, timeout=600)
-        open(out, "wb").write(data)
+        with open(out + ".part", "wb") as file:
+            file.write(data)
+        check = gdal.Open(out + ".part")
+        if not check or not check.RasterCount:
+            raise RuntimeError("WCS supplied no DMR raster")
+        check = None
+        os.replace(out + ".part", out)
         print("dmr bytes", len(data), data[:200] if len(data) < 2000 else "")
 
 if "kn" in what:

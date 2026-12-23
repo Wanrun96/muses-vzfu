@@ -4,34 +4,46 @@
 import json
 from common import *
 
-# Prázdne alebo chýbajúce vstupné vrstvy sa vynechávajú.
-for n in ["bpej", "veterna_erozia", "lpis", "geologia50", "geologia50_linie", "igr50", "hg50_vrchny", "kvarter", "hgr", "ig_rajon_atlas"]:
-    p = os.path.join(RAW, n + ".geojson")
-    if not os.path.exists(p) or not json.load(open(p, encoding="utf8")).get("features"):
-        print("skip (no data)", n); continue
-    l = QgsVectorLayer(p, n, "ogr")
-    l = processing.run("native:fixgeometries", {"INPUT": l, "OUTPUT": "memory:"})["OUTPUT"]
-    l.setCrs(CRS)
-    save(l, n)
+from pathlib import Path
+from qgis.PyQt.QtCore import QVariant
+from build_helpers import layer_geometry
+from source_catalog import LAYERS, read_collection
+from run_checks import write_json
 
-# Ak ŠGÚDŠ (ags.geology.sk) neodpovedá, geologické vrstvy chýbajú. Vytvoria sa prázdne vrstvy s očakávanou schémou,
-# aby MÚSES, VZFU a mapy prebehli (bez zosuvov OP 4 a bez IG rajónov); chýbajúce vrstvy sa zapíšu do data/geologia_chyba.txt.
-GEO_SCHEMA = {"geologia50": ("MultiPolygon", ["in_tl", "popis", "utv"]), "geologia50_linie": ("MultiLineString", ["popis"]),
-              "igr50": ("MultiPolygon", ["rajon_symb", "rajon_nazo"]), "hgr": ("MultiPolygon", ["hgr", "utp"])}
-_missing_geo = []
-for n, (gtype, fields) in GEO_SCHEMA.items():
-    if QgsVectorLayer(GPKG + "|layername=" + n, n, "ogr").isValid():
-        continue
-    from qgis.PyQt.QtCore import QVariant as _QV
-    l = QgsVectorLayer(gtype + "?crs=EPSG:5514", n, "memory")
-    l.dataProvider().addAttributes([QgsField(x, _QV.String) for x in fields]); l.updateFields()
-    save(l, n); _missing_geo.append(n)
-_marker = os.path.join(os.path.dirname(GPKG), "geologia_chyba.txt")
-if _missing_geo:
-    open(_marker, "w", encoding="utf8").write(" ".join(_missing_geo) + "\n")
-    print("WARNING: geologické vrstvy chýbajú (ŠGÚDŠ nedostupné), prázdne:", ", ".join(_missing_geo))
-elif os.path.exists(_marker):
-    os.remove(_marker)
+# Validate every response before replacing layers in a previous project.
+fields = {
+    "bpej": "BPEJ TPK Skupina Podne_typy Popis_Zrnitost Popis_Klima",
+    "lpis": "KULTURA_SK", "veterna_erozia": "Erozia BPEJ",
+    "geologia50": "in_tl popis utv", "igr50": "rajon_symb rajon_nazo",
+    "hgr": "hgr utp",
+}
+counts = {n: len(read_collection(Path(RAW) / f"{n}.geojson")) for n in LAYERS}
+for n, count in counts.items():
+    expected = fields.get(n, "").split()
+    if count:
+        source = QgsVectorLayer(os.path.join(RAW, n + ".geojson"), n, "ogr")
+        if not source.isValid() or source.featureCount() != count:
+            raise RuntimeError(f"{n}: invalid source or feature count")
+        missing = [key for key in expected if source.fields().lookupField(key) < 0]
+        if missing:
+            raise ValueError(f"{n}: missing attributes {missing}")
+        layer = processing.run("native:fixgeometries", {"INPUT": source, "OUTPUT": "memory:"})["OUTPUT"]
+        if layer.featureCount() != count or any(not f.hasGeometry() or f.geometry().isEmpty()
+                                               for f in layer.getFeatures()):
+            raise RuntimeError(f"{n}: features lost during geometry repair")
+    else:
+        # Only a successful query may return an empty layer. Clear old data on rerun.
+        geom = "MultiLineString" if n == "geologia50_linie" else "MultiPolygon"
+        layer = QgsVectorLayer(geom + "?crs=EPSG:5514", n, "memory")
+        layer.dataProvider().addAttributes([
+            QgsField(key, QVariant.Int if key in ("Skupina", "Erozia") else QVariant.String)
+            for key in expected
+        ])
+        layer.updateFields()
+        print(f"{n}: empty FeatureCollection from service")
+    layer.setCrs(CRS)
+    save(layer, n)
+write_json(Path(GPKG).with_name("source_qa.json"), counts)
 
 # katastre: simplify attributes
 kd = json.load(open(os.path.join(RAW, "katastre.geojson"), encoding="utf8"))
@@ -48,13 +60,11 @@ tr = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsP
 F = ["osm_id", "kind", "type", "name", "ref"]
 
 def mk(geomtype, name):
+    if geomtype == "Polygon":
+        geomtype = "MultiPolygon"
     l = QgsVectorLayer(geomtype + "?crs=EPSG:5514", name, "memory")
     l.dataProvider().addAttributes([QgsField(x, QVariant.String) for x in F]); l.updateFields(); return l
 
-try:
-    from qgis.PyQt.QtCore import QVariant
-except Exception:
-    pass
 lyr = {k: mk(g, k) for k, g in [("osm_roads", "LineString"), ("osm_water_l", "LineString"), ("osm_water_a", "Polygon"),
                                  ("osm_landuse", "Polygon"), ("osm_buildings", "Polygon"), ("osm_rail", "LineString"),
                                  ("osm_power", "LineString"), ("osm_pipeline", "LineString"), ("osm_trees", "Point"),
@@ -65,6 +75,13 @@ def pts(geom):
     return [tr.transform(QgsPointXY(p["lon"], p["lat"])) for p in geom if p]
 
 def add(k, g, t, kind, typ):
+    g = layer_geometry(g, lyr[k].geometryType())
+    if g.isEmpty():
+        return
+    if lyr[k].geometryType() == Qgis.GeometryType.Polygon and not g.isMultipart():
+        g = QgsGeometry(g)
+        if not g.convertToMultiType():
+            raise ValueError(f"Cannot convert {k} to MultiPolygon")
     f = QgsFeature(lyr[k].fields()); f.setGeometry(g)
     f.setAttributes([str(t.get("_id", "")), kind, typ, t.get("name", ""), t.get("ref", "")]); feats[k].append(f)
 
@@ -109,6 +126,10 @@ for e in osm:
     elif "waterway" in t and line: add("osm_water_l", line, t, "waterway", t["waterway"])
 
 for k, l in lyr.items():
-    l.dataProvider().addFeatures(feats[k]); l.updateExtents()
+    if feats[k]:
+        ok, added = l.dataProvider().addFeatures(feats[k])
+        if not ok or len(added) != len(feats[k]):
+            raise RuntimeError(f"Failed writing {k}: {l.dataProvider().errors()}")
+    l.updateExtents()
     fx = processing.run("native:fixgeometries", {"INPUT": l, "OUTPUT": "memory:"})["OUTPUT"] if l.geometryType() == 2 else l
     save(fx, k)

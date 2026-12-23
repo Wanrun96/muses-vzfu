@@ -27,7 +27,7 @@ from osgeo import gdal
 
 # common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
 from common import RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, raster_mask_layer, save
-from build_helpers import geometry_parts, memory_layer, union_geometries, write_semicolon_csv
+from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 import windbreaks
 
 import processing
@@ -91,32 +91,6 @@ HON_FUNCTION_BY_VM1 = {1: "orná pôda", 2: "TTP", 3: "sady a záhrady", 18: "os
 def log_progress(message):
     """Print the elapsed time since the start of the script and a message."""
     print("[%5.0f s] %s" % (time.time() - T0, message), flush=True)
-
-
-def add_feature(layer, geometry, attributes):
-    """Add ``geometry`` to ``layer`` after reducing it to the layer's geometry type.
-
-    Parts of another dimension are dropped (nothing is added when none remain); a multipart geometry
-    is added part by part to a single-part polygon layer.
-    """
-    if layer.geometryType() == Qgis.GeometryType.Polygon and geometry.type() != Qgis.GeometryType.Polygon:
-        polygons = [p for p in geometry.asGeometryCollection() if p.type() == Qgis.GeometryType.Polygon]
-        if not polygons:
-            return
-        geometry = QgsGeometry.unaryUnion(polygons)
-    if layer.geometryType() == Qgis.GeometryType.Line and geometry.type() != Qgis.GeometryType.Line:
-        lines = [p for p in geometry.asGeometryCollection() if p.type() == Qgis.GeometryType.Line]
-        if not lines:
-            return
-        geometry = QgsGeometry.unaryUnion(lines)
-    if layer.wkbType() == Qgis.WkbType.Polygon and geometry.isMultipart():
-        for part in geometry.asGeometryCollection():
-            add_feature(layer, part, attributes)
-        return
-    feature = QgsFeature(layer.fields())
-    feature.setGeometry(geometry)
-    feature.setAttributes(attributes)
-    layer.dataProvider().addFeatures([feature])
 
 
 def vm1_union(*codes):
@@ -485,6 +459,13 @@ def build_protection_zones(obvod, road_classes, water):
 
 
 # ------------------------------------------------------------ stage 6: road network proposal (C_UM-1)
+def road_parts(network, obvod, geometry, state, land_width):
+    """Segments usable after applying the same constraints as the road proposal."""
+    if not network.belt_land.isEmpty() and state.startswith("navrhovaná"):
+        geometry = geometry.difference(network.belt_land.buffer(land_width / 2 + 0.1, 8))
+    return [p for p in geometry_parts(geometry.intersection(obvod)) if p.length() >= MIN_ROAD_PART_M]
+
+
 def add_road(network, obvod, geometry, kind, state, category, width, land_width=None):
     """Add the parts of ``geometry`` inside the obvod that are >= 20 m long to the proposed network.
 
@@ -493,11 +474,7 @@ def add_road(network, obvod, geometry, kind, state, category, width, land_width=
     """
     if land_width is None:
         land_width = ROAD_LAND_WIDTH.get(kind, width)
-    if not network.belt_land.isEmpty() and state.startswith("navrhovaná"):
-        geometry = geometry.difference(network.belt_land.buffer(land_width / 2 + 0.1, 8))
-    for part in geometry_parts(geometry.intersection(obvod)):
-        if part.length() < MIN_ROAD_PART_M:
-            continue
+    for part in road_parts(network, obvod, geometry, state, land_width):
         add_feature(network.layer, part, ["", kind, state, category, width, land_width, part.length()])
         network.kept.append((kind, state, part))
 
@@ -628,12 +605,12 @@ def equal_area_cut_line(hon, cut_azimuth_deg, share):
     The offset is found by 30 bisection steps; the line is clipped to the hon buffered by 3 m.
     """
     centre = hon.pointOnSurface().asPoint()
-    half_length = 4000
+    bbox = hon.boundingBox()
+    span = math.hypot(bbox.width(), bbox.height())
+    half_length = span + 10
     r = math.radians(cut_azimuth_deg)
     dx, dy = half_length * math.sin(r), half_length * math.cos(r)
     ox, oy = math.sin(r + math.pi / 2), math.cos(r + math.pi / 2)    # unit normal of the cut
-    bbox = hon.boundingBox()
-    span = math.hypot(bbox.width(), bbox.height())
     low, high = -span, span
     for _ in range(30):
         mid = (low + high) / 2
@@ -652,21 +629,47 @@ def equal_area_cut_line(hon, cut_azimuth_deg, share):
     return line.intersection(hon.buffer(3, 2))
 
 
+DIVIDING_ROAD = "navrhovaná – nová (delenie honu)"
+
+
+def dividing_road(hon, obvod, network):
+    """Test the actual buffered segments before adding a road.
+
+    On a concave field a cut may leave a narrow neck connected when short
+    segments are filtered out. Try another offset or direction in that case.
+    """
+    azimuth = (principal_axis_azimuth_deg(hon) + 90) % 180
+    width = ROAD_LAND_WIDTH["VPC"]
+    for offset in (0, 15, -15, 30, -30, 45, -45, 90):
+        for share in (0.50, 0.45, 0.55):
+            line = equal_area_cut_line(hon, (azimuth + offset) % 180, share)
+            parts = road_parts(network, obvod, line, DIVIDING_ROAD, width)
+            if not parts:
+                continue
+            footprint = union_geometries([part.buffer(width / 2, 2) for part in parts])
+            areas = [p.area() for p in geometry_parts(hon.difference(footprint)) if p.area() > MIN_HON_PART_M2]
+            if len(areas) >= 2 and max(areas) <= 0.75 * hon.area():
+                return line
+    return None
+
+
 def split_large_hony(obvod, network, barriers):
-    """Split hony > HON_MAX by a new VPC perpendicular to the long axis into 2 parts of equal area (max 10 rounds)."""
+    """Prefer a perpendicular half-area split, without accumulating ineffective roads."""
     log_progress("splitting large hony (up to 10 iterations)")
-    parts_count = 2
     for iteration in range(10):
         hony = build_hony(obvod, network, barriers)
         large = [p for p in hony if p.area() > HON_MAX]
-        print("iteration", iteration, "hony", len(hony), "> 60 ha", [round(p.area() / 1e4) for p in large])
+        print("iteration", iteration, "hony", len(hony), "limit ha", HON_MAX / 1e4, [round(p.area() / 1e4) for p in large])
         if not large:
             break
+        changed = False
         for hon in large:
-            cut_azimuth = (principal_axis_azimuth_deg(hon) + 90) % 180
-            for k in range(1, parts_count):
-                line = equal_area_cut_line(hon, cut_azimuth, k / parts_count)
-                add_road(network, obvod, line, "VPC", "navrhovaná – nová (delenie honu)", "P 4/30", 4.0)
+            line = dividing_road(hon, obvod, network)
+            if line is not None:
+                add_road(network, obvod, line, "VPC", DIVIDING_ROAD, "P 4/30", 4.0)
+                changed = True
+        if not changed:
+            break
 
 
 # ------------------------------------------------------------ stage 8: pruning of new VPC
@@ -714,7 +717,7 @@ def prune_new_roads(obvod, network, barriers, arable, protected_soil):
         if remote_arable_area_ha(network, arable, removed_ids) > base_remote + 2.0:
             continue
         hony = build_hony(obvod, network, barriers, removed_ids)
-        if (max(p.area() for p in hony) <= HON_MAX and
+        if (max((p.area() for p in hony), default=0) <= HON_MAX and
                 inaccessible_hony_area_ha(network, hony, removed_ids) <= base_inaccessible + 0.5):
             network.removed_ids.add(candidate.id())
     pruned_km = sum(f["dlzka_m"] for f in network.layer.getFeatures() if f.id() in network.removed_ids) / 1000
@@ -826,7 +829,12 @@ def merge_small_remnants(obvod, network, barriers, water):
         for contact_area, hon, contact in neighbours:
             bridge = contact.intersection(obvod).difference(no_bridge)
             joined = union_geometries([remnant, hon, bridge]) if not bridge.isEmpty() else union_geometries([remnant, hon])
+            if joined.area() > HON_MAX:
+                continue
             scored.append((not joined.isMultipart(), contact_area, hon, joined))
+        if not scored:
+            isolated.append(remnant)
+            continue
         _, _, hon, joined = max(scored, key=lambda t: (t[0], t[1]))
         hony.remove(hon)
         hony.append(joined)
@@ -899,7 +907,7 @@ def assign_hon_functions(hony, isolated):
         if any(hon is x for x in isolated):   # remnant enclosed by MÚSES elements / water / roads -> grassed, not a hon
             remnant_count += 1
             code = "Z %d" % remnant_count
-            function, reason = "TTP", "izolovaný zvyšok < 8 ha medzi prvkami MÚSES a cestami – zatrávnenie"
+            function, reason = "TTP", f"izolovaný zvyšok < {HON_MIN / 1e4:g} ha medzi prvkami MÚSES a cestami – zatrávnenie"
         else:
             hon_count += 1
             code = "Hon %d" % hon_count
@@ -912,14 +920,12 @@ def assign_hon_functions(hony, isolated):
             elif function == "sady a záhrady":
                 fits_tpk = " a zodpovedá TPK T (pôdy pre trvalé porasty)" if tpk and tpk.startswith("T") else ""
                 reason = "existujúce extenzívne sady sa zachovávajú – trvalý porast, protierózne účinný%s; TPK %s" % (fits_tpk, tpk)
-        feature = QgsFeature(hon_layer.fields())
-        feature.setGeometry(hon if hon.isMultipart() else QgsGeometry.collectGeometry([hon]))
-        feature.setAttributes([code, hon.area() / 1e4, tpk, dominant_erosion_class(hon, soil_index, soil_features), function, reason])
-        hon_layer.dataProvider().addFeatures([feature])
+        add_feature(hon_layer, hon, [code, hon.area() / 1e4, tpk,
+                                     dominant_erosion_class(hon, soil_index, soil_features), function, reason])
 
     log_progress("saving hon layer")
     save(hon_layer, "hony")
-    too_large = [(f["kod"], round(f["vymera_ha"], 1)) for f in hon_layer.getFeatures() if f["vymera_ha"] > 60]
+    too_large = [(f["kod"], round(f["vymera_ha"], 1)) for f in hon_layer.getFeatures() if f["vymera_ha"] * 1e4 > HON_MAX]
     header = ["hon", "výmera (ha)", "prevládajúca TPK", "ohrozenosť vodnou eróziou (0–4, podľa BPEJ)",
               "funkcia", "dôvod funkcie"]
     rows = []
@@ -928,7 +934,9 @@ def assign_hon_functions(hony, isolated):
     write_semicolon_csv(os.path.join(TAB, "VZFU_hony.csv"), header, rows)
     print("TTP hony:", [(f["kod"], round(f["vymera_ha"], 1)) for f in hon_layer.getFeatures() if f["funkcia"] == "TTP"])
     print("hony", hon_layer.featureCount(), "sum ha", round(sum(f["vymera_ha"] for f in hon_layer.getFeatures()), 1),
-          "> 60 ha:", too_large, "max", round(max(f["vymera_ha"] for f in hon_layer.getFeatures()), 1))
+          "limit ha:", HON_MAX / 1e4, "max", round(max((f["vymera_ha"] for f in hon_layer.getFeatures()), default=0), 1))
+    if too_large:
+        print("WARNING: hony above the configured limit (ha)", too_large)
     return hon_layer
 
 

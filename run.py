@@ -12,10 +12,14 @@ Chyba v príprave obvodu alebo vstupných vrstiev zastaví nadväzujúce spracov
 Výstup: <pracovny_priecinok>/mapy, tabulky, data; log v <pracovny_priecinok>/log/.
 """
 import argparse, glob, os, shutil, subprocess, sys, time
+from pathlib import Path
+from datetime import datetime
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 SCR = os.path.join(REPO, "scripts")
 sys.path.insert(0, SCR)
+import run_checks
+import sqlite3
 from cli_i18n import LANGUAGES, EN_DESCRIPTION, EN_STEPS, cli_text
 
 # (krok, popis, [skripty]) – poradie je dôležité
@@ -117,17 +121,58 @@ def main(argv=None, language="sk"):
     steps = list(a.steps or (NAMES[NAMES.index(a.start):] if a.start else NAMES))
     if site_cfg.cfg("obvod_shp") and "obvod_ku" in steps and not a.steps: steps.remove("obvod_ku")
     logd = os.path.join(site_cfg.ROOT, "log"); os.makedirs(logd, exist_ok=True)
-    log = os.path.join(logd, time.strftime("run_%Y%m%d_%H%M%S.log"))
+    run_id = datetime.now().strftime("run_%Y%m%d_%H%M%S_%f")
+    log = str(Path(logd) / (run_id + ".log"))
+    report = Path(log).with_suffix(".json")
+    root = Path(site_cfg.ROOT)
     print(cli_text("site_status", language, name=site_cfg.KU["nazov"], code=site_cfg.KU["kod"], root=site_cfg.ROOT, log=log))
-    failed = []
-    for n, d, scripts in STEPS:
-        if n not in steps: continue
-        print("[%s] %s" % (n, EN_STEPS[n] if language == "en" else d))
-        for s in scripts:
-            if run_script(s, env, log, language=language) != 0:
-                failed.append(s)
-                if n in ("obvod_ku", "obvod", "stiahnut", "priprava", "bpv", "ls"):
-                    print(cli_text("required_step_failed", language)); sys.exit(1)
+    state = {"site": a.site, "started_utc": run_checks.now(), "steps": steps, "scripts": [],
+             "status": "running", "errors": [], "log": log}
+    failed = state["errors"]
+    run_checks.write_json(report, state)
+    try:
+        if set(steps).intersection(("obvod", "priprava", "vm1", "historia", "muses", "vzfu")):
+            backup = run_checks.backup_proposal(root, Path(site_cfg.GPKG), run_id)
+            if backup:
+                state["backup"] = backup
+                print("Backup:", backup)
+        for n, d, scripts in STEPS:
+            if n not in steps:
+                continue
+            print("[%s] %s" % (n, EN_STEPS[n] if language == "en" else d))
+            if n == "mapy":
+                previous = run_checks.snapshot(root / "mapy")
+                if not Path(site_cfg.GPKG).is_file():
+                    failed.append("missing GeoPackage: " + site_cfg.GPKG)
+                    scripts = []
+            for script in scripts:
+                start = time.monotonic()
+                code = run_script(script, env, log, language=language)
+                state["scripts"].append(dict(name=script, step=n, exit=code, seconds=round(time.monotonic()-start, 2)))
+                if code:
+                    failed.append(script)
+                    if n != "mapy":
+                        break
+            if n == "mapy":
+                checks = run_checks.verify_maps(root / "mapy", previous)
+                state["maps"] = checks
+                if checks["incomplete"]:
+                    print("Missing or invalid sheets:", ", ".join(checks["incomplete"]))
+                    failed.append(f"mapy {len(checks['complete'])}/{checks['expected']}")
+            if n in ("stiahnut", "priprava"):
+                state["sources"] = run_checks.input_manifest(root)
+            if failed:
+                state["skipped_steps"] = [s for s in steps if NAMES.index(s) > NAMES.index(n)]
+                if n != "mapy":
+                    print(cli_text("required_step_failed", language))
+                break
+            run_checks.write_json(report, state)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+        failed.append(str(exc))
+    finally:
+        state["finished_utc"] = run_checks.now()
+        state["status"] = "failed" if failed or sys.exc_info()[0] else "passed"
+        run_checks.write_json(report, state)
     print(cli_text("done", language) if not failed else cli_text("done_with_errors", language, scripts=", ".join(failed)))
     sys.exit(1 if failed else 0)
 

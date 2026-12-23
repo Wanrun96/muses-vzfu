@@ -153,8 +153,6 @@ PPV_DEFAULT = [
 PPV_LOWLAND = [
     {"kod": "Al", "nazov": "Jelšové lesy na nivách podhorských a horských vodných tokov", "farba": "#5b9bd5", "pravidlo": "niva",
      "ig_rajony": ["Fh", "P"], "dreviny": "jelša lepkavá a sivá, vŕba krehká, jaseň štíhly"},
-    {"kod": "Opl", "nazov": "Pozemky využívané na produkciu energie a priemysel", "farba": "#aaaaaa", "pravidlo": "ostatne",
-     "dreviny": "bez stromov"},
     {"kod": "C", "nazov": "Dubovo-habríkové lesy nížin", "farba": "#c9d957", "pravidlo": "ostatne",
      "dreviny": "dub letný, dub zimný, habrik, lipa, hrab"},
 ]
@@ -178,33 +176,50 @@ PPV_MOUNTAIN = [
 ]
 
 
+def _height_preset(median_bpv):
+    """The first matching rule wins. More specific altitude bands go first."""
+    if median_bpv < 300:
+        return PPV_LOWLAND
+    if median_bpv > 1000:
+        rules = PPV_MOUNTAIN
+    elif median_bpv > 500:
+        rules = PPV_HIGHLAND
+    else:
+        return PPV_DEFAULT
+    upper = sorted(rules[1:], key=lambda rule: rule["vyska"], reverse=True)
+    return [rules[0], *upper, PPV_DEFAULT[-1]]
+
+
+def median_height_bpv():
+    """Mask the actual 10 m terrain grid by all project polygons, including holes."""
+    from osgeo import gdal, ogr
+    grid = gdal.Open(os.path.join(RAST, "dmr_10m.tif"))
+    src = ogr.Open(GPKG)
+    if grid is None or src is None or src.GetLayerByName("obvod") is None:
+        raise RuntimeError("PPV requires the project boundary and dmr_10m.tif")
+    mask = gdal.GetDriverByName("MEM").Create(
+        "", grid.RasterXSize, grid.RasterYSize, 1, gdal.GDT_Byte
+    )
+    mask.SetGeoTransform(grid.GetGeoTransform())
+    mask.SetProjection(grid.GetProjection())
+    if gdal.RasterizeLayer(mask, [1], src.GetLayerByName("obvod"), burn_values=[1]) != 0:
+        raise RuntimeError("PPV: cannot rasterize project boundary")
+    band = grid.GetRasterBand(1)
+    heights = band.ReadAsArray()
+    valid = (mask.ReadAsArray() == 1) & np.isfinite(heights) & (heights > -9000)
+    nodata = band.GetNoDataValue()
+    if nodata is not None:
+        valid &= heights != nodata
+    if not valid.any():
+        raise RuntimeError("PPV: no valid height samples inside the boundary")
+    return float(np.median(heights[valid])) - bpv_offset()
+
+
 def ppv_rules():
-    if cfg("ppv"):
-        return [dict(r) for r in cfg("ppv")]
-
-    # auto-detect preset by elevation of obvod extent
-    if EXT:
-        # Height at center of obvod is roughly the average elevation
-        from osgeo import gdal
-        dmr_path = os.path.join(RAST, "dmr_obvod.tif")
-        if os.path.exists(dmr_path):
-            ds = gdal.Open(dmr_path)
-            if ds:
-                band = ds.GetRasterBand(1)
-                data = band.ReadAsArray()
-                if data is not None and data.size > 0:
-                    # Get median height (robust to NoData)
-                    heights = data[data > 0]
-                    if len(heights) > 0:
-                        med_height = float(np.median(heights))
-                        ds = None
-                        # Select preset
-                        if med_height < 300:
-                            return [dict(r) for r in PPV_LOWLAND]
-                        elif med_height > 1000:
-                            return [dict(r) for r in PPV_MOUNTAIN]
-                        elif med_height > 500:
-                            return [dict(r) for r in PPV_HIGHLAND]
-                ds = None
-
-    return [dict(r) for r in PPV_DEFAULT]
+    custom = cfg("ppv")
+    if custom:
+        return [dict(rule) for rule in custom]
+    median = median_height_bpv()
+    rules = _height_preset(median)
+    print("PPV median (m Bpv)", round(median, 2), "rules", [r["kod"] for r in rules])
+    return [dict(rule) for rule in rules]

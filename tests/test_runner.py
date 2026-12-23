@@ -29,10 +29,13 @@ class RunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             config = ModuleType("site_cfg")
             config.ROOT = root
+            config.GPKG = str(Path(root) / "fixture.gpkg")
+            Path(config.GPKG).touch()
             config.KU = {"nazov": "Modra", "kod": "838039"}
             config.cfg = lambda key: boundary if key == "obvod_shp" else None
             output = io.StringIO()
             with patch.dict(sys.modules, {"site_cfg": config}), patch.dict(os.environ), \
+                    patch.object(run.run_checks, "verify_maps", return_value={"incomplete": {}}), \
                     patch.object(run, "run_script") as child, contextlib.redirect_stdout(output):
                 if isinstance(results, list):
                     child.side_effect = results
@@ -84,12 +87,12 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in calls], ["bpv_offset.py"])
         self.assertIn("Processing stopped", output)
 
-    def test_noncritical_failure_is_reported_after_following_steps(self):
+    def test_design_failure_stops_dependent_steps(self):
         code, calls, output = self.execute(
             ["--site", "modra", "--steps", "muses", "mapy"], results=[1, 0, 0, 0, 0, 0]
         )
         self.assertEqual(code, 1)
-        self.assertEqual(calls[-1].args[0], "maps_vzfu.py")
+        self.assertEqual([call.args[0] for call in calls], ["build_design.py"])
         self.assertIn("Completed with errors: build_design.py", output)
 
     def test_supplied_boundary_does_not_mutate_the_step_catalog(self):

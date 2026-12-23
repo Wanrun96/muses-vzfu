@@ -24,7 +24,7 @@ from scipy import ndimage as ndi
 
 # common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
 from common import CRS, GPKG, KU, RAST, RAW, ROOT, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, ppv_rules, save
-from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
+from build_helpers import validate_partition, layer_geometry, add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 import windbreaks
 from mspa import CORE, mspa
 from wind_chart import bearings, write_report
@@ -263,6 +263,7 @@ def build_ppv_layer(obvod, ig_layer, stream_lines, bpv_array, dmr_ds):
             area = area.intersection(obvod)
         if not taken.isEmpty() and not area.isEmpty():
             area = area.difference(taken)
+        area = layer_geometry(area, QgsWkbTypes.PolygonGeometry)
         if rule.get("vapence") or rule["pravidlo"] == "ig_rajony":
             limestone = union_geometries([limestone, area])
         unit_areas.append((rule, area))
@@ -274,6 +275,7 @@ def build_ppv_layer(obvod, ig_layer, stream_lines, bpv_array, dmr_ds):
         if not area.isEmpty():
             add_feature(layer, area, [rule["kod"], rule["nazov"], area.area() / 1e4])
     save(layer, "ppv")
+    validate_partition(gpkg_layer("ppv"), obvod, os.path.join(TAB, "ppv_qa.json"))
 
     ppv_classes = {}
     for rule in rules:
@@ -342,11 +344,14 @@ def widen_to_minimum_size(patch, open_land):
 
 def biocentre_description(patch, limestone):
     """Text of the popis field: limestone crag when more than 40 % of the patch lies on limestone."""
-    # TODO (FIX-3.8): generate description from PPV rules (dreviny) instead of hardcoded text
     limestone_share = patch.intersection(limestone).area() / patch.area()
     if limestone_share > 0.4:
         return "lesík a NDV na vápencovom bradle"
-    return "lesík a NDV (dub, hrab, buk), lesné lemy"
+    cover = [(patch.intersection(f.geometry()).area(), f["jednotka"])
+             for f in gpkg_layer("ppv").getFeatures() if f.geometry().intersects(patch)]
+    if not cover:
+        return "lesík a NDV, druhové zloženie overiť v teréne"
+    return "lesík a NDV, potenciálna vegetácia: " + max(cover)[1]
 
 
 def vector_memory_source():

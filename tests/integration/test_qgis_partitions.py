@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Synthetic overlay regressions. Never modify the configured site."""
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tests.integration.qgis_support import require_qgis_site
+
+
+class PartitionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        require_qgis_site()
+
+    def test_nested_geometry_collection_preserves_both_polygons(self):
+        import build_helpers as h
+        from qgis.core import QgsGeometry
+
+        source = QgsGeometry.fromWkt(
+            "GEOMETRYCOLLECTION (POLYGON ((0 0,0 10,10 10,10 0,0 0)),"
+            "GEOMETRYCOLLECTION (POLYGON ((12 0,12 2,14 2,14 0,12 0)),"
+            "LINESTRING (0 0,1 0),POINT (0 0)))"
+        )
+        layer = h.memory_layer("MultiPolygon", "ppv", [("kod", "string")])
+        h.add_feature(layer, source, ["C"])
+        self.assertEqual(layer.featureCount(), 1)
+        feature = next(layer.getFeatures())
+        self.assertEqual(feature["kod"], "C")
+        self.assertAlmostEqual(feature.geometry().area(), 104)
+        self.assertTrue(feature.geometry().isMultipart())
+
+    def test_equal_gap_and_overlap_must_not_cancel(self):
+        import build_helpers as h
+        from qgis.core import QgsGeometry, QgsRectangle
+
+        def box(x1, x2):
+            return QgsGeometry.fromRect(QgsRectangle(x1, 0, x2, 10))
+
+        layer = h.memory_layer("MultiPolygon", "ppv", [("kod", "string")])
+        h.add_feature(layer, box(0, 6), ["A"])
+        h.add_feature(layer, box(5, 9), ["B"])
+        boundary = box(0, 10)
+        metrics = h.partition_metrics(boundary, layer.getFeatures())
+        self.assertAlmostEqual(metrics["missing_m2"], 10)
+        self.assertAlmostEqual(metrics["overlap_m2"], 10)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(RuntimeError):
+                h.validate_partition(layer, boundary, Path(tmp) / "qa.json")
+
+    def test_altitude_precedence_and_custom_rules(self):
+        import site_cfg as cfg
+        for height, expected in ((280, ["Al", "C"]), (500, ["Al", "Fc", "Fs", "C"]),
+                                 (720, ["Al", "Fms", "Fs", "C"]), (1200, ["Al", "Fs", "Fms", "C"])):
+            rules = cfg._height_preset(height)
+            self.assertEqual([r["kod"] for r in rules], expected)
+            self.assertEqual(rules[-1]["pravidlo"], "ostatne")
+        with patch.object(cfg, "cfg", return_value=[{"kod": "user"}]):
+            self.assertEqual(cfg.ppv_rules(), [{"kod": "user"}])
+
+    def test_dividing_road_tests_real_parts_and_respects_belts(self):
+        import build_vzfu as vz
+        from qgis.core import QgsGeometry, QgsRectangle
+
+        field = QgsGeometry.fromRect(QgsRectangle(0, 0, 1600, 750))
+        network = vz.RoadNetwork(None, QgsGeometry(), QgsGeometry())
+        first = vz.equal_area_cut_line
+        short = QgsGeometry.fromWkt("LINESTRING(800 0,800 10)")
+        with patch.object(vz, "equal_area_cut_line", side_effect=[short, first(field, 0, 0.45)]) as cut:
+            line = vz.dividing_road(field, field, network)
+        self.assertEqual(cut.call_count, 2)
+        pieces = vz.geometry_parts(field.difference(line.buffer(3.5, 2)))
+        self.assertEqual(len(pieces), 2)
+        self.assertLess(max(p.area() for p in pieces), 0.55 * field.area())
+        network.belt_land = field
+        self.assertIsNone(vz.dividing_road(field, field, network))

@@ -188,7 +188,7 @@ def bum2():
         "Najväčšie jednotky: " + "; ".join(p.split(":")[0][:45] for p, _ in top) + ".",
         ("Zosuvy (z) zaberajú %s ha – nevhodné na rozorávanie a stavby." % ha(zos)) if zos > 0.05 else "Zosuvy (z) v obvode GM SR neuvádza."], zosuvy=ha(zos))
     if g.featureCount() == 0:
-        s.notes = ["Geologická mapa nie je k dispozícii – služba ŠGÚDŠ neodpovedala pri sťahovaní. Doplniť po opätovnom spustení."]
+        s.notes = ["V obvode sa nenašli geologické jednotky. Pokrytie územia treba overiť v podkladoch ŠGÚDŠ."]
     s.source = SRC("B_UM-2", "ŠGÚDŠ – Geologická mapa SR 1 : 50 000 (ags.geology.sk), hranica obvodu PPÚ.")
     s.render("B_UM_2_geologicke_pomery")
 
@@ -378,7 +378,7 @@ def bum5():
         ("Zosuvné delúviá (Dz, %s ha) – nevhodné na rozorávanie a stavby." % ha(dz)) if dz > 0.05 else "Zosuvné delúviá (Dz) sa v obvode nevyskytujú.",
         "CHVO a PHO vodných zdrojov overiť (enviroportal, VÚVH)."], **d)
     if ig.featureCount() == 0:
-        s.notes = ["IG a HG rajonizácia nie je k dispozícii – služba ŠGÚDŠ neodpovedala pri sťahovaní. Doplniť po opätovnom spustení."]
+        s.notes = [s.notes[0], "V obvode sa nenašli IG rajóny. Pokrytie územia treba overiť v podkladoch ŠGÚDŠ."]
     s.source = SRC("B_UM-5", "ŠGÚDŠ – IG rajonizácia 1 : 50 000, Atlas krajiny SR – hydrogeologické rajóny (ags.geology.sk).")
     s.render("B_UM_5_IG_HG_pomery")
 

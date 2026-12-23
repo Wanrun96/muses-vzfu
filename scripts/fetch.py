@@ -4,6 +4,10 @@
 import json, os, re, sys, urllib.request, urllib.parse, time, ssl
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import RAW, EXT
+from source_catalog import jobs
+from pathlib import Path
+from datetime import datetime, timezone
+import hashlib
 ctx = ssl.create_default_context()
 
 # obvod extent (EPSG:5514)
@@ -60,10 +64,21 @@ def overpass_query(ql, timeout=600, rounds=4):
 
 def arcgis(base, layer, name, buf=500, where="1=1", sr=5514, page=1000):
     out = os.path.join(RAW, name + ".geojson")
-    if os.path.exists(out):
-        print("skip", name); return
+    if EXT is None:
+        raise RuntimeError("Boundary must be prepared before requesting layers")
     b = bbox(buf)
+    meta = Path(out + ".source.json")
+    if os.path.isfile(out) and meta.is_file():
+        try:
+            source = json.loads(meta.read_text(encoding="utf-8"))
+        except ValueError:
+            source = {}
+        if (source.get("bbox") == list(b) and source.get("url") == f"{base}/{layer}"
+                and source.get("sha256") == hashlib.sha256(Path(out).read_bytes()).hexdigest()):
+            print("verified", name)
+            return
     feats = []; off = 0
+    pages = set()
     while True:
         p = {"where": where, "geometry": "%f,%f,%f,%f" % b, "geometryType": "esriGeometryEnvelope",
              "inSR": sr, "outSR": sr, "spatialRel": "esriSpatialRelIntersects", "outFields": "*",
@@ -76,46 +91,57 @@ def arcgis(base, layer, name, buf=500, where="1=1", sr=5514, page=1000):
             p.pop("resultOffset"); p.pop("resultRecordCount")
             d = json.loads(get(url, data=urllib.parse.urlencode(p).encode()))
             if "error" in d:
-                print("ERROR", name, d["error"]); return
+                raise RuntimeError(f"{name}: {d['error']}")
+            if d.get("exceededTransferLimit") or (d.get("properties") or {}).get("exceededTransferLimit"):
+                raise RuntimeError(f"Truncated non-paged response: {name}")
             feats = d["features"]; break
-        f = d.get("features", [])
+        f = d.get("features")
+        if not isinstance(f, list):
+            raise ValueError(f"{name}: missing feature array")
+        digest = hashlib.sha256(raw).digest()
+        if f and digest in pages:
+            raise RuntimeError("Repeated ArcGIS page: " + name)
+        pages.add(digest)
         feats += f
-        if len(f) < page and not d.get("properties", {}).get("exceededTransferLimit") and not d.get("exceededTransferLimit"):
+        if len(f) < page and not (d.get("properties") or {}).get("exceededTransferLimit") and not d.get("exceededTransferLimit"):
             break
         off += len(f)
-        if not f: break
+        if not f:
+            raise RuntimeError("Empty ArcGIS page flagged as incomplete: " + name)
     d = {"type": "FeatureCollection", "crs": {"type": "name", "properties": {"name": "EPSG:5514"}}, "features": feats}
-    json.dump(d, open(out, "w", encoding="utf8"))
+    if not isinstance(feats, list) or any(not f.get("geometry") for f in feats):
+        raise ValueError(f"{name}: missing geometries")
+    data = json.dumps(d, ensure_ascii=False).encode("utf-8")
+    Path(out + ".part").write_bytes(data)
+    os.replace(out + ".part", out)
+    record = dict(url=f"{base}/{layer}", bbox=b, features=len(feats),
+                  sha256=hashlib.sha256(data).hexdigest(),
+                  downloaded_utc=datetime.now(timezone.utc).isoformat())
+    temp = meta.with_suffix(".tmp")
+    temp.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    temp.replace(meta)
     print(name, len(feats))
 
-V = "https://portal.vupop.sk/arcgis/rest/services/"
-G = "https://ags.geology.sk/arcgis/rest/services/"
-jobs = [
-    (V + "BPEJ/BPEJ_parametre_pro/MapServer", 0, "bpej", 500),
-    (V + "Degradacia/Degradacia/MapServer", 8, "veterna_erozia", 500),
-    (V + "LPIS/LPIS_aktualny_a_lokality/MapServer", 0, "lpis", 500),
-    (G + "MapovyPortal/geologickaMapaSR_50_sjtsk/MapServer", 3, "geologia50", 1500),
-    (G + "MapovyPortal/geologickaMapaSR_50_sjtsk/MapServer", 2, "geologia50_linie", 1500),
-    (G + "WebServices/IGR50/MapServer", 0, "igr50", 1500),
-    (G + "WebServices/HG50/MapServer", 3, "hg50_vrchny", 1500),
-    (G + "Atlasy/Atlas_Krajiny/MapServer", 1, "kvarter", 1500),
-    (G + "Atlasy/Atlas_Krajiny/MapServer", 2, "hgr", 3000),
-    (G + "Atlasy/Atlas_Krajiny/MapServer", 3, "ig_rajon_atlas", 1500),
-]
 if __name__ == "__main__":
-    sel = sys.argv[1:]
-    # ŠGÚDŠ býva celé dni nedostupné: jeden test pred 7 vrstvami namiesto 7 × 4 pokusov s časovým limitom
-    try:
-        get(G + "?f=json", tries=1, timeout=12)
-        geology_up = True
-    except Exception as e:
-        geology_up = False
-        print("WARNING: ŠGÚDŠ (%s) neodpovedá – geologické vrstvy sa preskočia: %s" % (G, e))
+    selected = set(sys.argv[1:]) or {job[2] for job in jobs}
+    unknown = selected.difference(job[2] for job in jobs)
+    if unknown:
+        raise SystemExit("Unknown layer(s): " + ", ".join(sorted(unknown)))
+    failed, down = [], set()
     for base, lyr, name, buf in jobs:
-        if sel and name not in sel: continue
-        if base.startswith(G) and not geology_up:
-            print("FAIL", name, "ŠGÚDŠ nedostupné"); continue
+        if name not in selected:
+            continue
+        service = urllib.parse.urlsplit(base).hostname
+        if service in down:
+            failed.append(name)
+            print("FAIL", name, service, "unavailable")
+            continue
         try:
             arcgis(base, lyr, name, buf)
-        except Exception as e:
-            print("FAIL", name, e)
+        except Exception as exc:
+            print("FAIL", name, exc)
+            failed.append(name)
+            if isinstance(exc, RuntimeError) and str(exc).startswith("https://"):
+                down.add(service)
+    if failed:
+        raise SystemExit("Missing or incomplete source layers: " + ", ".join(failed))

@@ -53,4 +53,8 @@ def save(layer_or_path, name, overwrite=True):
     err = QgsVectorFileWriter.writeAsVectorFormatV3(lyr, GPKG, QgsProject.instance().transformContext(), o)
     if err[0] != 0:
         raise RuntimeError(str(err))
-    print("saved", name, lyr.featureCount())
+    expected = lyr.featureCount()
+    stored = gpkg_layer(name).featureCount()
+    if expected >= 0 and expected != stored:
+        raise RuntimeError(f"{name}: wrote {stored} of {expected} features")
+    print("saved", name, stored)
