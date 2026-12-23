@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Važec – Podtatranská kotlina.
+# Liptovská kotlina, krasový prameň
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Važec
+  kod: "867527"
+  obec: Važec
+  okres: Liptovský Mikuláš
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_vazec
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

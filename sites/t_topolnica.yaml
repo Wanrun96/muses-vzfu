@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Topoľnica – Podunajská rovina.
+# rovina, kanály, veterná erózia
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Topoľnica
+  kod: "863912"
+  obec: Topoľnica
+  okres: Galanta
+  kraj: Trnavský
+
+pracovny_priecinok: ../work/t_topolnica
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

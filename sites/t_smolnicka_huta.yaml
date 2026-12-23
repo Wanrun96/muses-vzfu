@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Smolnícka Huta – Volovské vrchy.
+# banská krajina, kyslé banské vody (Smolník)
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Smolnícka Huta
+  kod: "856819"
+  obec: Smolnícka Huta
+  okres: Gelnica
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_smolnicka_huta
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

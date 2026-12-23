@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Demänovská Dolina – Nízke Tatry.
+# jaskyne, lyžiarske stredisko
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Demänovská Dolina
+  kod: "810304"
+  obec: Demänovská Dolina
+  okres: Liptovský Mikuláš
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_demanovska_dolina
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

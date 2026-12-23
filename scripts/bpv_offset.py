@@ -12,6 +12,9 @@ from osgeo import gdal, osr
 
 DVRM05_URL = "https://www.skgeodesy.sk/files/gku/produkty-sluzby/na-stiahnutie/slovakia_etrs89h_to_baltic1957.zip"
 DVRM05_FILENAME = "Slovakia_ETRS89h_to_Baltic1957.gtx"
+# Rovnaká mriežka GKÚ distribuovaná v PROJ-data (GeoTIFF); záloha, keď web ÚGKK neodpovedá (12/2026: 404).
+DVRM05_PROJ_URL = "https://cdn.proj.org/sk_gku_Slovakia_ETRS89h_to_Baltic1957.tif"
+DVRM05_PROJ_FILENAME = "sk_gku_Slovakia_ETRS89h_to_Baltic1957.tif"
 
 
 def sample_dvrm05(grid, extent, samples_per_axis=5):
@@ -57,16 +60,26 @@ def main():
     if EXT is None:
         raise RuntimeError("Area extent is unavailable; run the boundary and preparation steps first")
 
-    grid_dir = os.path.join(RAW, "dvrm05_gtx")
+    # spoločná cache pre všetky územia (work/_cache), aby sa mriežka nesťahovala pre každé k. ú.
+    grid_dir = os.path.join(os.path.dirname(os.path.abspath(ROOT)), "_cache", "dvrm05")
     grid_path = os.path.join(grid_dir, DVRM05_FILENAME)
-    if not os.path.exists(grid_path):
+    proj_path = os.path.join(grid_dir, DVRM05_PROJ_FILENAME)
+    if not os.path.exists(grid_path) and not os.path.exists(proj_path):
         os.makedirs(grid_dir, exist_ok=True)
-        with zipfile.ZipFile(io.BytesIO(get(DVRM05_URL, timeout=120))) as archive:
-            member = next((name for name in archive.namelist() if name.lower().endswith(".gtx")), None)
-            if member is None:
-                raise RuntimeError("Official DVRM05 archive did not contain a GTX grid")
-            with open(grid_path, "wb") as output:
-                output.write(archive.read(member))
+        try:
+            with zipfile.ZipFile(io.BytesIO(get(DVRM05_URL, timeout=120))) as archive:
+                member = next((name for name in archive.namelist() if name.lower().endswith(".gtx")), None)
+                if member is None:
+                    raise RuntimeError("Official DVRM05 archive did not contain a GTX grid")
+                with open(grid_path, "wb") as output:
+                    output.write(archive.read(member))
+        except Exception as error:
+            print("WARNING: DVRM05 from ÚGKK failed (%s); using the PROJ-data copy %s" % (error, DVRM05_PROJ_URL))
+            data = get(DVRM05_PROJ_URL, timeout=120)
+            with open(proj_path, "wb") as output:
+                output.write(data)
+    if not os.path.exists(grid_path):
+        grid_path = proj_path
 
     grid = gdal.Open(grid_path)
     if grid is None:

@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Špania Dolina – Starohorské vrchy.
+# haldy, banícke lúky
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Špania Dolina
+  kod: "861057"
+  obec: Špania Dolina
+  okres: Banská Bystrica
+  kraj: Banskobystrický
+
+pracovny_priecinok: ../work/t_spania_dolina
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

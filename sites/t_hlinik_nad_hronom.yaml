@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Hliník nad Hronom – Žiarska kotlina.
+# niva Hrona, priemysel
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Hliník nad Hronom
+  kod: "816191"
+  obec: Hliník nad Hronom
+  okres: Žiar nad Hronom
+  kraj: Banskobystrický
+
+pracovny_priecinok: ../work/t_hlinik_nad_hronom
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

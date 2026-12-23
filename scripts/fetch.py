@@ -33,7 +33,11 @@ OVERPASS = [u for u in [os.environ.get("OVERPASS_URL"),
 def overpass_query(ql, timeout=600):
     """Výsledok dotazu Overpass QL (bytes) z prvého servera, ktorý odpovie."""
     body = urllib.parse.urlencode({"data": ql}).encode()
-    for url in OVERPASS + OVERPASS:          # dve kolá: servery býva krátko preťažené
+    rounds = 3                               # servery bývajú preťažené aj desiatky minút (12/2026 až ~1 h)
+    for i, url in enumerate(OVERPASS * rounds):
+        if i and i % len(OVERPASS) == 0:
+            wait = 120 * (i // len(OVERPASS)) ** 2      # 2 min, potom 8 min
+            print("  Overpass: všetky servery zlyhali, čakám %d s" % wait); time.sleep(wait)
         try:
             data = get(url, data=body, tries=2, timeout=timeout)
         except RuntimeError:
@@ -95,8 +99,17 @@ jobs = [
 ]
 if __name__ == "__main__":
     sel = sys.argv[1:]
+    # ŠGÚDŠ býva celé dni nedostupné: jeden test pred 7 vrstvami namiesto 7 × 4 pokusov s časovým limitom
+    try:
+        get(G + "?f=json", tries=2, timeout=60)
+        geology_up = True
+    except Exception as e:
+        geology_up = False
+        print("WARNING: ŠGÚDŠ (%s) neodpovedá – geologické vrstvy sa preskočia: %s" % (G, e))
     for base, lyr, name, buf in jobs:
         if sel and name not in sel: continue
+        if base.startswith(G) and not geology_up:
+            print("FAIL", name, "ŠGÚDŠ nedostupné"); continue
         try:
             arcgis(base, lyr, name, buf)
         except Exception as e:

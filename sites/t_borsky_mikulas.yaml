@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Borský Mikuláš – Záhorská nížina.
+# viate piesky, borovica, veterná erózia
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Borský Mikuláš
+  kod: "803804"
+  obec: Borský Mikuláš
+  okres: Senica
+  kraj: Trnavský
+
+pracovny_priecinok: ../work/t_borsky_mikulas
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

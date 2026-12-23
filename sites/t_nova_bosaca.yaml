@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Nová Bošáca – Biele Karpaty.
+# kopaničiarske lúky, orchidey
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Nová Bošáca
+  kod: "841501"
+  obec: Nová Bošáca
+  okres: Trenčín
+  kraj: Trenčiansky
+
+pracovny_priecinok: ../work/t_nova_bosaca
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

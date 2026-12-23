@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Suchá Hora – Oravská kotlina.
+# rašeliniská, hranica s PL
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Suchá Hora
+  kod: "859401"
+  obec: Suchá Hora
+  okres: Tvrdošín
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_sucha_hora
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

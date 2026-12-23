@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Torysky – Levočské vrchy.
+# prameň Torysy, horská obec
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Torysky
+  kod: "864021"
+  obec: Torysky
+  okres: Levoča
+  kraj: Prešovský
+
+pracovny_priecinok: ../work/t_torysky
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

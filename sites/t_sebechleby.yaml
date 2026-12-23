@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Sebechleby – Krupinská planina.
+# vulkanická planina, vinice
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Sebechleby
+  kod: "854506"
+  obec: Sebechleby
+  okres: Krupina
+  kraj: Banskobystrický
+
+pracovny_priecinok: ../work/t_sebechleby
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

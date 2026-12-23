@@ -90,4 +90,7 @@ if "prot" in what:   # chránené územia a Natura 2000 podľa OSM
     overpass("osm_protected", ' way["boundary"="protected_area"]({bb}); relation["boundary"="protected_area"]({bb});\n'
                               ' way["leisure"="nature_reserve"]({bb}); relation["leisure"="nature_reserve"]({bb});', 6000)
 if "ele" in what:    # peaks with elevation – used to estimate the ellipsoidal -> Bpv offset of the DMR (step bpv)
-    overpass("osm_ele", ' node["natural"="peak"]["ele"]({bb});', 3000)
+    try:   # only a cross-check of the DVRM05 offset: not worth failing the run for
+        overpass("osm_ele", ' node["natural"="peak"]["ele"]({bb});', 3000)
+    except RuntimeError as e:
+        print("WARNING: osm_ele skipped (%s); the Bpv offset comes from DVRM05 only" % e)

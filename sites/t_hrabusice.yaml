@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Hrabušice – Hornádska kotlina.
+# NP Slovenský raj, smrekové lesy
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Hrabušice
+  kod: "818909"
+  obec: Hrabušice
+  okres: Spišská Nová Ves
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_hrabusice
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

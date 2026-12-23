@@ -6,7 +6,7 @@
 import os
 import sys, csv, json
 from layout import *
-from common import processing
+from common import processing, raster_mask_layer
 from qgis.PyQt.QtGui import QColor
 
 SRC_BASE = "hranica obvodu PPÚ (zadanie), ZBGIS © ÚGKK SR, OpenStreetMap"
@@ -25,7 +25,7 @@ def clip(name, alias=None, subset=None):
 def rclip(path, name):
     out = os.path.join(RAST, name + "_clip.tif")
     if not os.path.exists(out):
-        processing.run("gdal:cliprasterbymasklayer", {"INPUT": path, "MASK": vlayer("obvod"), "NODATA": -9999,
+        processing.run("gdal:cliprasterbymasklayer", {"INPUT": path, "MASK": raster_mask_layer("obvod"), "NODATA": -9999,
                                                      "CROP_TO_CUTLINE": True, "KEEP_RESOLUTION": True, "OUTPUT": out})
     return out
 
@@ -186,6 +186,8 @@ def bum2():
         "Podľa veku prevláda: " + "; ".join("%s %s %%" % (k_, pct(100 * v / tot)) for k_, v in sorted(vek.items(), key=lambda x: -x[1])[:3] if k_ != "-") + ".",
         "Najväčšie jednotky: " + "; ".join(p.split(":")[0][:45] for p, _ in top) + ".",
         ("Zosuvy (z) zaberajú %s ha – nevhodné na rozorávanie a stavby." % ha(zos)) if zos > 0.05 else "Zosuvy (z) v obvode GM SR neuvádza."], zosuvy=ha(zos))
+    if g.featureCount() == 0:
+        s.notes = ["Geologická mapa nie je k dispozícii – služba ŠGÚDŠ neodpovedala pri sťahovaní. Doplniť po opätovnom spustení."]
     s.source = SRC("B_UM-2", "ŠGÚDŠ – Geologická mapa SR 1 : 50 000 (ags.geology.sk), hranica obvodu PPÚ.")
     s.render("B_UM_2_geologicke_pomery")
 
@@ -301,23 +303,26 @@ def bum4b():
     s.render("B_UM_4b_vodna_erozia")
 
 # ------------------------------------------------------------------ B_UM-4c
-VE_TXT = {1: "žiadna až slabá erózia", 2: "stredná erózia", 3: "silná erózia"}
+VE_TXT = {1: "žiadna až slabá erózia", 2: "stredná erózia", 3: "silná erózia", 4: "extrémna erózia"}
 def bum4c():
     s = Sheet("B_UM-4c", "Intenzita veternej erózie podľa BPEJ")
     add_obvod(s); water(s, False)
     v = clip("veterna_erozia", "Ohrozenosť pôdy veternou eróziou")
     categorized(v, "Erozia", [(1, "žiadna až slabá erózia", fill_sym("#f6f1c7", "#9a9a9a", 0.1)),
                               (2, "stredná erózia", fill_sym("#f5a54a", "#9a9a9a", 0.1)),
-                              (3, "silná erózia", fill_sym("#c0261c", "#9a9a9a", 0.1))])
+                              (3, "silná erózia", fill_sym("#c0261c", "#9a9a9a", 0.1)),
+                              (4, "extrémna erózia", fill_sym("#67000d", "#9a9a9a", 0.1))])
     label(v, "if($area > 30000, BPEJ, '')", 5.5, "#333333"); s.add(v)
     a = sum(f.geometry().area() for f in v.getFeatures()) / 1e4
     ac = area_by(v, "Erozia")
-    ohr = sum(x for k_, x in ac.items() if k_ in (2, 3))
+    kmin = int(cfg("vetrolamy.min_trieda", 2))
+    ohr = sum(x for k_, x in ac.items() if k_ >= kmin)
+    vl = [f for f in vlayer("ip_osi").getFeatures() if f["stav"] == "navrhovaný vetrolam"]
     s.notes = NOTE("B_UM-4c", [
         "Poľnohospodárska pôda v obvode (%s ha): %s." % (ha(a), "; ".join("%s %s ha" % (VE_TXT.get(k_, k_), ha(x)) for k_, x in sorted(ac.items()))),
-        ("Stredne až silne ohrozených %s ha – zvážiť vetrolamy (skript ich nenavrhuje," % ha(ohr)) if ohr > 1 else
-        "Veterná erózia nie je významná – vetrolamy sa nenavrhujú.",
-        "treba ich doplniť ručne)." if ohr > 1 else ""], ha=ha(a))
+        ("Ohrozených %s ha (%s a vyššia) – navrhnuté vetrolamy: %d (%s km), pozri VM 3." % (
+            ha(ohr), VE_TXT.get(kmin, kmin), len(vl), ha(sum(f["dlzka_m"] for f in vl) / 1000))) if ohr > 1 else
+        "Veterná erózia nie je významná – vetrolamy sa nenavrhujú."], ha=ha(a))
     s.notes = [n for n in s.notes if n]
     s.source = SRC("B_UM-4c", "NPPC–VÚPOP, Degradácia pôd – veterná erózia podľa BPEJ (portal.vupop.sk).")
     s.render("B_UM_4c_veterna_erozia")
@@ -343,6 +348,8 @@ def bum5():
         "Prevládajú IG rajóny: " + "; ".join("%s – %s" % (k_, n.replace("\xa0", " ")[:40]) for (k_, n), _ in top) + ".",
         ("Zosuvné delúviá (Dz, %s ha) – nevhodné na rozorávanie a stavby." % ha(dz)) if dz > 0.05 else "Zosuvné delúviá (Dz) sa v obvode nevyskytujú.",
         "CHVO a PHO vodných zdrojov overiť (enviroportal, VÚVH)."], **d)
+    if ig.featureCount() == 0:
+        s.notes = ["IG a HG rajonizácia nie je k dispozícii – služba ŠGÚDŠ neodpovedala pri sťahovaní. Doplniť po opätovnom spustení."]
     s.source = SRC("B_UM-5", "ŠGÚDŠ – IG rajonizácia 1 : 50 000, Atlas krajiny SR – hydrogeologické rajóny (ags.geology.sk).")
     s.render("B_UM_5_IG_HG_pomery")
 
@@ -384,7 +391,9 @@ def bum7():
         ("lúky a pasienky", "lúky a pasienky (plochy so značkami trávnych porastov)", fill_sym("#b5de7a", "#5a8a2a", 0.15, 170)),
         ("orná pôda", "orná pôda (polia s parcelnými hranicami, bez značiek)", fill_sym("#f7e59a", "#8a8a8a", 0.15, 170)),
         ("zastavané plochy (domy, dvory)", LEG("hist_zastavane", "zastavané plochy (domy, dvory)"), fill_sym("#b78d7f", "#5a3a2a", 0.3, 230)),
-        ("vodné toky", LEG("hist_toky", "vodné toky"), fill_sym("#2b7bd6", "#2b7bd6", 0.1, 230))] if a.get(k, 0) > 0])
+        ("vodné toky", LEG("hist_toky", "vodné toky"), fill_sym("#2b7bd6", "#2b7bd6", 0.1, 230)),
+        ("nerozpoznané (šrafy, popis – bez čitateľných značiek)", "nerozpoznané (šrafy terénu, popis – značky nečitateľné)",
+         fill_sym("#7a4a8a", "#7a4a8a", 0.2, 200, "b_diagonal"))] if a.get(k, 0) > 0])
     label(hv, "if($area > 400000, kat, '')", 7, "#333333", True, italic=True)
     s.add(hv)
     h = wms("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1", "Podklad: III. vojenské mapovanie (1876 – 1884), v sivej škále")
@@ -394,13 +403,17 @@ def bum7():
     s.add(h)
     cur = vm1_areas()
     d = dict(orna=ha(a.get("orná pôda", 0)), les=ha(a.get("les", 0)), orna_dnes="%.0f" % cur.get(1, 0),
-             les_dnes="%.0f" % sum(cur.get(k_, 0) for k_ in (5, 6, 7)))
+             les_dnes="%.0f" % sum(cur.get(k_, 0) for k_ in (5, 6, 7)),
+             necit=ha(a.get("nerozpoznané (šrafy, popis – bez čitateľných značiek)", 0)))
     s.notes = NOTE("B_UM-7", [
         "Poloautomatická vektorizácia značiek III. VM (scripts/hist_detect.py): hranica lesa",
         "ide po rozsahu krúžkov, lúk po rozsahu trávnych značiek; plochy s parcelnými hranicami",
         "bez značiek = orná pôda. Orná pôda %s ha → %s ha, les %s ha → %s ha (s NDV)." % (d["orna"], d["orna_dnes"], d["les"], d["les_dnes"]),
+        ("Nerozpoznané %s ha: husté šrafy terénu alebo popis, značky sa nedajú odčítať – nezaradené, overiť na mape." % d["necit"])
+        if a.get("nerozpoznané (šrafy, popis – bez čitateľných značiek)", 0) > 0 else "",
         "Lúky sú minimálny rozsah (časť značiek splýva s vrstevnicami) – overiť na mape.",
         "Porovnanie: tabulky/B_UM7_historicke_vs_sucasne.csv."], **d)
+    s.notes = [n for n in s.notes if n]
     s.source = SRC("B_UM-7", "III. vojenské mapovanie © ÚGKK SR (WMS hm_III_vm), vlastná interpretácia; ZBGIS (súčasný stav).")
     s.render("B_UM_7_historicke_vyuzitie")
 
@@ -476,7 +489,9 @@ def vm3():
     label(bk, "kod", 8.5, "#7a3d00", True, bold=True); add_if(s, bk)
     ip = vlayer("interakcne", "Interakčné prvky", "stav <> 'navrhovaná aleja'")
     categorized(ip, "stav", [("existujúci", "IP líniový – existujúca NDV (stromoradie, medza s drevinami)", fill_sym("#1a7a2a", "#1a7a2a", 0.3)),
-                             ("navrhovaný", "IP líniový – navrhovaný protierózny pás po vrstevnici (š. 10 m)", fill_sym("#7fff00", "#2e8b00", 0.5))])
+                             ("navrhovaný", "IP líniový – navrhovaný protierózny pás po vrstevnici (š. 10 m)", fill_sym("#7fff00", "#2e8b00", 0.5)),
+                             ("navrhovaný vetrolam", "IP líniový – navrhovaný vetrolam kolmo na prevládajúci vietor (š. %g m)" % float(cfg("vetrolamy.sirka_m", 12)),
+                              fill_sym("#0b8f6a", "#05523c", 0.5, 255, "b_diagonal"))])
     add_if(s, ip)
     al = vlayer("ip_osi", "IP líniový – navrhovaná aleja pozdĺž poľnej cesty (š. 6 m)", "stav = 'navrhovaná aleja'")
     single(al, line_sym("#006d2c", 0.7, "dash")); add_if(s, al)
@@ -494,6 +509,7 @@ def vm3():
     w = vlayer("vm1_raw", "Vodné toky a plochy", "kod IN (9,10)"); single(w, fill_sym("#1f63c6", "#1f63c6", 0.1)); s.add(w)
     s.add(vm1_raster(0.28), False)
     ips = [f for f in vlayer("ip_osi").getFeatures() if f["stav"] == "navrhovaný"]
+    vls = [f for f in vlayer("ip_osi").getFeatures() if f["stav"] == "navrhovaný vetrolam"]
     PP = {r["kod"]: r.get("dreviny", "") for r in ppv_rules()}
     pv = {f["kod"]: f["vymera_ha"] for f in vlayer("ppv").getFeatures()}
     p0 = max(pv, key=pv.get) if pv else None
@@ -501,6 +517,7 @@ def vm3():
         "Podklady: VM 1, B_UM-3, 4b, 5 – 7%s. Návrh vytvorený automaticky" % (", " + RUSES if cfg("ruses.skratka") else ""),
         "(scripts/build_design.py) – overiť a upraviť: %d MBc, %d biokoridorov," % (bc.featureCount(), bk.featureCount()),
         "%d protieróznych pásov po vrstevnici (%s km) na ornej pôde nad 7°." % (len(ips), ha(sum(f["dlzka_m"] for f in ips) / 1000)),
+        ("%d vetrolamov (%s km) na ornej pôde ohrozenej veternou eróziou." % (len(vls), ha(sum(f["dlzka_m"] for f in vls) / 1000))) if vls else "",
         ("Dreviny podľa PPV (%s): %s." % (p0, PP.get(p0, "")))[:110] if p0 else "",
         "Názvy MBc podľa OSM – overiť na ZM SR. Bilancia: tabulky/bilancia_prvkov_MUSES.csv."])
     s.notes = [n for n in s.notes if n]
@@ -510,8 +527,11 @@ def vm3():
 MAPS = {"1": bum1, "2": bum2, "3a": bum3a, "3b": bum3b, "4a": bum4a, "4b": bum4b, "4c": bum4c, "5": bum5, "6": bum6, "7": bum7,
         "vm1": vm1, "vm2": vm2, "vm3": vm3}
 if __name__ == "__main__":
+    failed = []
     for a in (sys.argv[1:] or MAPS.keys()):
         try:
             MAPS[a]()
         except Exception as e:
-            import traceback; traceback.print_exc(); print("FAILED", a)
+            import traceback; traceback.print_exc(); print("FAILED", a); failed.append(a)
+    if failed:   # run.py must see that sheets are missing (before 12/2026 this exited 0)
+        print("FAILED sheets:", " ".join(failed)); sys.exit(1)

@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Skýcov – Tribeč.
+# horská obec v bukových lesoch Tribeča
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Skýcov
+  kod: "855901"
+  obec: Skýcov
+  okres: Zlaté Moravce
+  kraj: Nitriansky
+
+pracovny_priecinok: ../work/t_skycov
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Bučany – Podunajská pahorkatina.
+# Trnavská pahorkatina, spraš, bez lesa
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Bučany
+  kod: "807109"
+  obec: Bučany
+  okres: Trnava
+  kraj: Trnavský
+
+pracovny_priecinok: ../work/t_bucany
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

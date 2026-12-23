@@ -31,7 +31,18 @@ def notes_top(legend_rect: Rect, legend_height: float) -> float:
 def legend_fits(
     legend_width: float, legend_height: float, notes_height: float, legend_rect: Rect
 ) -> bool:
-    """True if the rendered legend and the notes below it fit the legend region."""
+    """True if the rendered legend and the notes below it fit the legend region.
+
+    Without notes in the panel (none, or drawn on the map) the gap reserved
+    above the notes is not needed: the legend alone must fit. Counting the gap
+    rejected every candidate whose panel was planned exactly to the legend
+    height (errors/E10: Herľany B_UM-4a, legend 59.0 mm in a 59.0 mm panel).
+    """
+    if notes_height <= 0:
+        return not (
+            legend_width > legend_rect.width + LEGEND_FIT_TOLERANCE_MM
+            or legend_height > legend_rect.height + LEGEND_FIT_TOLERANCE_MM
+        )
     return not (
         legend_width > legend_rect.width + LEGEND_FIT_TOLERANCE_MM
         or notes_top(legend_rect, legend_height) + notes_height

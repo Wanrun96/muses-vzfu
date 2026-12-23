@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Valča – Žiar.
+# úpätie Žiaru, prechod do kotliny
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Valča
+  kod: "867250"
+  obec: Valča
+  okres: Martin
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_valca
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

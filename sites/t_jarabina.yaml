@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Jarabina – Ľubovnianska vrchovina.
+# rusínska obec, kaňon
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Jarabina
+  kod: "822221"
+  obec: Jarabina
+  okres: Stará Ľubovňa
+  kraj: Prešovský
+
+pracovny_priecinok: ../work/t_jarabina
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

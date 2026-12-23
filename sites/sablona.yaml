@@ -37,6 +37,11 @@ rok: "2026"
 #     - {nazov: Názov toku, kod: RBk 5, pol_sirka: 20, stav: "regionálny biokoridor hydrický – existujúci"}
 #     - {nazov: Iný potok, kod: MBk 1, pol_sirka: 15}
 #   mbc_nazvy: {MBc 1: Názov lokality}   # názvy overené na ZM SR (inak body OSM)
+#   mspa:                           # biocentrá vo vnútri lesného komplexu (jadro MSPA, E13)
+#     okraj_m: 50                   # šírka okraja lesa
+#     mbc_ha: 10                    # cieľová výmera jedného MBc
+#     max_mbc: 2                    # najviac biocentier v komplexe (0 = vypnuté)
+#     pixel_m: 5
 
 # vm1:
 #   nazvy: {3: "Sady, vinice a záhrady"}
@@ -50,6 +55,13 @@ rok: "2026"
 #   stupne: {1: 1, 2: 3, 5: 4}      # stupne ekologickej stability podľa kódu VM 1 (tab. 4 metodiky)
 #   ihlicnany: true                 # ihličnaté porasty z ortofota → S = 3
 #   ruses: {hodnota: 3.3, poznamka: "KES obce z RÚSES, iná metodika"}
+
+# vetrolamy:                        # orná pôda ohrozená veternou eróziou (VÚPOP) → vetrolamy ako IP
+#   smer_vetra_deg: 315             # odkiaľ fúka prevládajúci vietor, ° od severu (315 = SZ)
+#   rozostup_m: 400                 # chránená vzdialenosť za vetrolamom (≈ 20 × výška porastu)
+#   sirka_m: 12
+#   min_trieda: 2                   # 2 stredná, 3 silná, 4 extrémna erózia
+#   min_blok_ha: 5                  # menšie ohrozené časti blokov LPIS sa vynechajú
 
 # vzfu:
 #   vvt_toky: [Názov]               # vodohospodársky významné toky (inak rieky z OSM)

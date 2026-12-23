@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Vikartovce – Kozie chrbty.
+# chrbát medzi kotlinami
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Vikartovce
+  kod: "869457"
+  obec: Vikartovce
+  okres: Poprad
+  kraj: Prešovský
+
+pracovny_priecinok: ../work/t_vikartovce
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

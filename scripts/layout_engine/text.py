@@ -18,8 +18,13 @@ NOTES_BLOCK_PADDING_MM = 2.0
 
 
 def wrap_legend_label(text: Optional[str], width: int = 58) -> Optional[str]:
-    """Wrap a legend label with ``~`` (the legend's wrap string); keep falsy values."""
-    return "~".join(textwrap.wrap(text, width)) if text else text
+    """Wrap a legend label with ``~`` (the legend's wrap string); keep falsy values.
+
+    Idempotent: existing ``~`` breaks are undone first, so wrapping an already
+    wrapped label gives the same result (errors/E10: every render attempt
+    wrapped the label again and it ended up one word per line).
+    """
+    return "~".join(textwrap.wrap(text.replace("~", " "), width)) if text else text
 
 
 def wrap_to_box(value: str, width_mm: float, font_size: float) -> str:

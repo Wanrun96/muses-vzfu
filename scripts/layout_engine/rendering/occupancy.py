@@ -35,7 +35,7 @@ def render_occupancy(
     settings.setOutputSize(QSize(columns, rows))
     settings.setOutputDpi(25.4 / CELL_MM)
     settings.setBackgroundColor(QColor(0, 0, 0, 0))
-    image = QImage(QSize(columns, rows), QImage.Format_ARGB32_Premultiplied)
+    image = QImage(QSize(columns, rows), QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(0)
     painter = QPainter(image)
     job = QgsMapRendererCustomPainterJob(settings, painter)

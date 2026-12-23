@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Remetské Hámre – Vihorlatské vrchy.
+# bukové lesy Vihorlatu, UNESCO
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Remetské Hámre
+  kod: "851990"
+  obec: Remetské Hámre
+  okres: Sobrance
+  kraj: Košický
+
+pracovny_priecinok: ../work/t_remetske_hamre
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

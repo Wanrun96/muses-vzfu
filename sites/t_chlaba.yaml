@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Chľaba – Burda.
+# sútok Ipľa a Dunaja, vulkanity Burdy
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Chľaba
+  kod: "820661"
+  obec: Chľaba
+  okres: Nitra
+  kraj: Nitriansky
+
+pracovny_priecinok: ../work/t_chlaba
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

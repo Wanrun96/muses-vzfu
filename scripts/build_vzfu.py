@@ -26,7 +26,7 @@ import numpy as np
 from osgeo import gdal
 
 # common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
-from common import RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, save
+from common import RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, raster_mask_layer, save
 from build_helpers import geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 
 import processing
@@ -255,10 +255,12 @@ def prepare_bpv_rasters():
         if os.path.exists(clip_path):
             os.remove(clip_path)
         processing.run("gdal:cliprasterbymasklayer", {
-            "INPUT": path, "MASK": gpkg_layer("obvod"), "NODATA": 255 if path == aspect_path else -9999,
+            "INPUT": path, "MASK": raster_mask_layer("obvod"), "NODATA": 255 if path == aspect_path else -9999,
             "CROP_TO_CUTLINE": True, "KEEP_RESOLUTION": True, "OUTPUT": clip_path})
     heights = read_raster_array(bpv_path.replace(".tif", "_clip.tif"))
     heights = heights[heights > -9000]
+    if heights.size == 0:
+        raise RuntimeError("DMR clipped by obvod is empty (%s) - check the obvod geometry and the DMR extent" % bpv_path)
     print("Bpv min/p2/median/p98/max", [round(float(x), 2) for x in (
         heights.min(), np.percentile(heights, 2), np.median(heights), np.percentile(heights, 98), heights.max())])
     aspect = read_raster_array(aspect_path.replace(".tif", "_clip.tif"))
@@ -925,9 +927,13 @@ def assign_hon_functions(hony, isolated):
 
 
 # ------------------------------------------------------------ stage 12: common / public facilities (balance 6.2)
-def save_empty_windbreak_layer():
-    """vetrolamy_delenie: windbreaks are not designed; the empty layer is kept for the map scripts."""
-    save(memory_layer("MultiPolygon", "vetrolamy_delenie", [("nazov", "string"), ("dlzka_m", "double")]), "vetrolamy_delenie")
+def save_windbreak_layer():
+    """vetrolamy_delenie: windbreaks proposed by build_design (IP with stav 'navrhovaný vetrolam'); may be empty."""
+    layer = memory_layer("MultiPolygon", "vetrolamy_delenie", [("nazov", "string"), ("dlzka_m", "double")])
+    for f in gpkg_layer("interakcne").getFeatures():
+        if f["stav"] == "navrhovaný vetrolam":
+            add_feature(layer, f.geometry(), ["%s %s" % (f["kod"], f["typ"]), f["dlzka_m"]])
+    save(layer, "vetrolamy_delenie")
 
 
 def add_szo_feature(layer, counters, group, prefix, name, geometry, length=None):
@@ -954,7 +960,7 @@ def collect_szo_elements(obvod, network, road_classes, water):
             name = "%s %s (%s, %s, pozemok š. %g m)" % (f["kod"], f["kat"], f["kategoria"], f["stav"], f["sirka_poz_m"])
             add_szo_feature(szo, counters, "spoločné – komunikačné", "SZO-DOP", name,
                             f.geometry().buffer(f["sirka_poz_m"] / 2, 2).intersection(obvod), f["dlzka_m"])
-    save_empty_windbreak_layer()
+    save_windbreak_layer()
     for f in gpkg_layer("opatrenia").getFeatures():
         if f["kod"] == "OP 1":
             add_szo_feature(szo, counters, "spoločné – vodohospodárske", "SZO-VOD",

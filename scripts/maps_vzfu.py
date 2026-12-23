@@ -49,7 +49,7 @@ def a3a():
     cols = ["#1a6b3a", "#2f8a4a", "#5aa35a", "#8cbf6a", "#bcd77a", "#e6e48a", "#f2cf7a", "#e3aa5f", "#c98648", "#a0603a", "#7a4a2a"]
     p = os.path.join(RAST, "dmr_bpv_10m_clip.tif")
     z = gdal.Open(p).ReadAsArray().astype(float); z = z[z > -9000]
-    step = cfg("mapy.hypsometria.krok") or next(x for x in (5, 10, 20, 25, 40, 50, 100, 200) if (z.max() - z.min()) / x <= 9)
+    step = cfg("mapy.hypsometria.krok") or next((x for x in (5, 10, 20, 25, 40, 50, 100, 200, 250, 500) if (z.max() - z.min()) / x <= 9), 500)
     v = cfg("mapy.hypsometria.od") or int(math.floor(z.min() / step) * step + step)
     br = [(v, cols[0], "< %d m" % v)]
     for c in cols[1:-1]:
@@ -327,6 +327,8 @@ def c2a():
     h = vlayer("hony", "Hranice nových honov"); single(h, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#333333", "outline_width": "0.25"})); s.add(h)
     ip = vlayer("interakcne", "Protierózne pásy po vrstevnici (š. 10 m, trávnatý pás s drevinami)", "stav = 'navrhovaný'")
     single(ip, fill_sym("#2e8b00", "#1d5a00", 0.4)); s.add(ip)
+    vl = vlayer("interakcne", "Vetrolamy kolmo na prevládajúci vietor (VM 3)", "stav = 'navrhovaný vetrolam'")
+    single(vl, fill_sym("#0b8f6a", "#05523c", 0.5, 255, "b_diagonal")); M.add_if(s, vl)
     o5 = vlayer("opatrenia", "OP 5 – protierózna organizácia ornej pôdy (vrstevnicové obrábanie, pásové striedanie plodín)", "kod = 'OP 5'")
     single(o5, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#e31a1c", "outline_width": "0.5", "outline_style": "dash"})); s.add(o5)
     o6 = vlayer("opatrenia", "OP 6 – zatrávnenie ornej pôdy na svahoch > 12°", "kod = 'OP 6'"); single(o6, fill_sym("#33a02c", "#33a02c", 0.3, 220, "horizontal")); s.add(o6)
@@ -336,7 +338,9 @@ def c2a():
     b.setRenderer(QgsCategorizedSymbolRenderer(M.WE_EXPR, [QgsRendererCategory(k, fill_sym(c, "#8a8a8a", 0.1, 170), l) for k, l, c in M.WE if k != "0"]))
     s.add(b)
     ipk = sum(f["dlzka_m"] for f in vlayer("ip_osi").getFeatures() if f["stav"] == "navrhovaný") / 1000
-    s.notes = NOTE("C_UM-2a", ["Veterná erózia: pozri B_UM-4c – vetrolamy skript nenavrhuje.",
+    vlk = sum(f["dlzka_m"] for f in vlayer("ip_osi").getFeatures() if f["stav"] == "navrhovaný vetrolam") / 1000
+    s.notes = NOTE("C_UM-2a", [("Veterná erózia: B_UM-4c; navrhnuté vetrolamy %s km (VM 3)." % ha(vlk)) if vlk else
+               "Veterná erózia: pozri B_UM-4c – ohrozená orná pôda bez návrhu vetrolamov.",
                "Proti vodnej erózii: pásy po vrstevnici á cca 15 m výšky (%s km), vrstevnicové" % ha(ipk),
                "obrábanie a pásové striedanie plodín na ornej pôde nad 7°, zatrávnenie svahov",
                "nad 12° a zosuvov; hony s funkciou TTP (výsledná mapa). Bez úzkoriadkových",
@@ -427,9 +431,12 @@ MAPS = {"A3a": a3a, "A3b": a3b, "A5a": a5a, "A5b": a5b, "A6a": a6a, "A6b": a6b, 
         "C4a": lambda: a10("C_UM-4a", C, "C_UM_4a_ekologicke_a_krajinotvorne_pomery"), "C5a": c5a, "VYS": vysledna, "AG": geol}
 for k_ in COPIES: MAPS[k_] = (lambda kk: (lambda: copy(kk)))(k_)
 if __name__ == "__main__":
+    failed = []
     for a in (sys.argv[1:] or MAPS.keys()):
         try:
             MAPS[a]()
         except Exception as e:
-            import traceback; traceback.print_exc(); print("FAILED", a)
+            import traceback; traceback.print_exc(); print("FAILED", a); failed.append(a)
         layout.clear_sheet_overrides()
+    if failed:   # run.py must see that sheets are missing (before 12/2026 this exited 0)
+        print("FAILED sheets:", " ".join(failed)); sys.exit(1)

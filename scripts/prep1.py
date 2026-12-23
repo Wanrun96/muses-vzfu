@@ -14,6 +14,25 @@ for n in ["bpej", "veterna_erozia", "lpis", "geologia50", "geologia50_linie", "i
     l.setCrs(CRS)
     save(l, n)
 
+# Ak ŠGÚDŠ (ags.geology.sk) neodpovedá, geologické vrstvy chýbajú. Vytvoria sa prázdne vrstvy s očakávanou schémou,
+# aby MÚSES, VZFU a mapy prebehli (bez zosuvov OP 4 a bez IG rajónov); chýbajúce vrstvy sa zapíšu do data/geologia_chyba.txt.
+GEO_SCHEMA = {"geologia50": ("MultiPolygon", ["in_tl", "popis", "utv"]), "geologia50_linie": ("MultiLineString", ["popis"]),
+              "igr50": ("MultiPolygon", ["rajon_symb", "rajon_nazo"]), "hgr": ("MultiPolygon", ["hgr", "utp"])}
+_missing_geo = []
+for n, (gtype, fields) in GEO_SCHEMA.items():
+    if QgsVectorLayer(GPKG + "|layername=" + n, n, "ogr").isValid():
+        continue
+    from qgis.PyQt.QtCore import QVariant as _QV
+    l = QgsVectorLayer(gtype + "?crs=EPSG:5514", n, "memory")
+    l.dataProvider().addAttributes([QgsField(x, _QV.String) for x in fields]); l.updateFields()
+    save(l, n); _missing_geo.append(n)
+_marker = os.path.join(os.path.dirname(GPKG), "geologia_chyba.txt")
+if _missing_geo:
+    open(_marker, "w", encoding="utf8").write(" ".join(_missing_geo) + "\n")
+    print("WARNING: geologické vrstvy chýbajú (ŠGÚDŠ nedostupné), prázdne:", ", ".join(_missing_geo))
+elif os.path.exists(_marker):
+    os.remove(_marker)
+
 # katastre: simplify attributes
 kd = json.load(open(os.path.join(RAW, "katastre.geojson"), encoding="utf8"))
 for f in kd["features"]:

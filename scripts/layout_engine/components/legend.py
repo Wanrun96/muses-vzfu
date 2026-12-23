@@ -70,6 +70,9 @@ class LegendComponent:
                 continue
             wrapped = wrap_legend_label(layer.name())
             if layer.name() != wrapped:
+                # A layer-named node renames the layer itself; the next render attempt
+                # then wrapped the wrapped name again (errors/E10). Keep the layer name.
+                node.setUseLayerName(False)
                 node.setName(wrapped)
             if isinstance(layer, QgsRasterLayer):
                 self._filter_raster_nodes(legend, node)
@@ -143,17 +146,18 @@ class LegendComponent:
         legend.attemptMove(QgsLayoutPoint(legend_rect.x, legend_rect.y))
         legend.adjustBoxSize()
         actual = legend.sizeWithUnits()
-        height = max(
-            actual.height(),
-            self.minimum_size(legend, session.render_context).height(),
-        )
-        check = check_legend_fit(actual.width(), height, notes_height, legend_rect)
+        # sizeWithUnits() can still be 0 x 0 here (seen on QGIS 4.2.3), which made the
+        # width check compare 0 mm (errors/E10); the renderer's minimum size is reliable.
+        minimum = self.minimum_size(legend, session.render_context)
+        width = max(actual.width(), minimum.width())
+        height = max(actual.height(), minimum.height())
+        check = check_legend_fit(width, height, notes_height, legend_rect)
         session.built.record_checks([check])
         if check.failed:
             raise LayoutValidationError(check.details[0])
         session.built.place(
             self.name,
-            Rect(legend_rect.x, legend_rect.y, actual.width(), height),
+            Rect(legend_rect.x, legend_rect.y, width, height),
             "panel",
         )
         session.built.record(self.name)

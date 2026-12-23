@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Heľpa – Horehronské podolie.
+# úzka niva Hrona medzi Nízkymi Tatrami a Veporom
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Heľpa
+  kod: "816019"
+  obec: Heľpa
+  okres: Brezno
+  kraj: Banskobystrický
+
+pracovny_priecinok: ../work/t_helpa
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

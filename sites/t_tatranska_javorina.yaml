@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Tatranská Javorina – Tatry.
+# vysokohorské, TANAP, takmer bez ornej pôdy
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Tatranská Javorina
+  kod: "874108"
+  obec: Tatranská Javorina
+  okres: Poprad
+  kraj: Prešovský
+
+pracovny_priecinok: ../work/t_tatranska_javorina
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

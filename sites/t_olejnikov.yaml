@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Olejníkov – Čergov.
+# horská obec v Čergove
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Olejníkov
+  kod: "843504"
+  obec: Olejníkov
+  okres: Sabinov
+  kraj: Prešovský
+
+pracovny_priecinok: ../work/t_olejnikov
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

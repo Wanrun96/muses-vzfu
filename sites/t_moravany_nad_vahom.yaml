@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Moravany nad Váhom – Považský Inovec.
+# svahy Inovca nad nivou Váhu
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Moravany nad Váhom
+  kod: "838420"
+  obec: Moravany nad Váhom
+  okres: Piešťany
+  kraj: Trnavský
+
+pracovny_priecinok: ../work/t_moravany_nad_vahom
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"

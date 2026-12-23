@@ -1,0 +1,15 @@
+# Testovacia konfigurácia: Oščadnica – Kysucké Beskydy.
+# Kysuce, kopanice
+# Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch.
+ku:
+  nazov: Oščadnica
+  kod: "844748"
+  obec: Oščadnica
+  okres: Čadca
+  kraj: Žilinský
+
+pracovny_priecinok: ../work/t_oscadnica
+autor: testovací prehon muses-vzfu
+datum: 12/2026
+datum_text: december 2026
+rok: "2026"
