@@ -8,6 +8,7 @@ import sys, csv, json
 from layout import *
 import windbreaks
 from common import GPKG, processing
+from build_helpers import clipped_polygons
 from functools import lru_cache
 from raster_io import clip_to_boundary
 from qgis.PyQt.QtGui import QColor
@@ -462,10 +463,10 @@ def vm1():
     s.add(n, False)
     s.add(vm1_raster())
     A = vm1_areas(); tot = sum(A.values()) or 1
-    lp = max((f.geometry().area() / 1e4 for f in vlayer("lpis").getFeatures() if f.geometry().intersects(OBV())), default=0)
+    lp = max((part.area() / 1e4 for part in clipped_polygons(vlayer("lpis"), OBV())), default=0)
     s.notes = NOTE("VM 1", [
         "Plochy SKŠ z ZBGIS, LPIS a OSM, kontrola na ortofote. Lesy tvoria %s %%," % pct(100 * A.get(5, 0) / tot),
-        "orná pôda %s %%, TTP %s %%, sady, vinice a záhrady %s %% obvodu (najväčší diel LPIS %s ha)." % (
+        "orná pôda %s %%, TTP %s %%, sady, vinice a záhrady %s %% (najväčšia časť dielu LPIS v obvode %s ha)." % (
             pct(100 * A.get(1, 0) / tot), pct(100 * A.get(2, 0) / tot), pct(100 * A.get(3, 0) / tot), "%.0f" % lp),
         "Vekové triedy lesa nie sú verejne dostupné (NLC) – doplniť z LHP.",
         "Bilancia: tabulky/VM1_bilancia_sucasne_vyuzitie.csv."])
@@ -562,7 +563,7 @@ if __name__ == "__main__":
     for a in (sys.argv[1:] or MAPS.keys()):
         try:
             MAPS[a]()
-        except Exception as e:
+        except Exception:
             import traceback; traceback.print_exc(); print("FAILED", a); failed.append(a)
     if failed:   # run.py must see that sheets are missing (before 12/2026 this exited 0)
         print("FAILED sheets:", " ".join(failed)); sys.exit(1)

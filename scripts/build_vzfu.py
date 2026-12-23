@@ -29,6 +29,7 @@ from osgeo import gdal
 from common import GPKG, RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, save
 from raster_io import clip_to_boundary
 from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
+from build_helpers import difference_or_self, intersection_area
 import windbreaks
 
 import processing
@@ -109,13 +110,6 @@ def read_raster_array(path):
     """First band of a raster as a numpy array."""
     dataset = gdal.Open(path)
     return dataset.GetRasterBand(1).ReadAsArray()
-
-
-def difference_or_self(geometry, other):
-    """``geometry`` minus ``other``; ``geometry`` unchanged when either is empty."""
-    if other.isEmpty() or geometry.isEmpty():
-        return geometry
-    return geometry.difference(other)
 
 
 def extend_line_ends(geometry, distance=150):
@@ -257,7 +251,7 @@ def build_soil_layers(obvod):
     save(soils, "bpej_obvod")
 
     agricultural = union_geometries([f.geometry() for f in soils.getFeatures()])
-    non_agricultural = obvod.difference(agricultural)
+    non_agricultural = difference_or_self(obvod, agricultural)
     non_agricultural_layer = memory_layer("MultiPolygon", "nepolnohosp", [("vymera_ha", "double")])
     add_feature(non_agricultural_layer, non_agricultural, [non_agricultural.area() / 1e4])
     save(non_agricultural_layer, "nepolnohosp")
@@ -552,7 +546,7 @@ def propose_road_network(obvod, current_roads, water, strip_axes):
         if track.intersection(forest_zone).length() > 0.7 * track.length():
             add_road(network, obvod, track, "lesná", "existujúca lesná cesta – mimo návrhu PPÚ", "-", 3.0, 3.0)
     field_tracks = [part for track in all_tracks if track.intersection(forest_zone).length() <= 0.7 * track.length()
-                    for part in geometry_parts(track.difference(forest_zone)) if part.length() > 20]
+                    for part in geometry_parts(difference_or_self(track, forest_zone)) if part.length() > 20]
     field_tracks = sorted(field_tracks, key=lambda g: -g.length())
     log_progress("tracks classified")
 
@@ -593,7 +587,7 @@ def build_hony(obvod, network, barriers, removed_ids=None):
     road_land = [f.geometry().buffer(max(f["sirka_poz_m"], 3) / 2, 2) for f in network.layer.getFeatures()
                  if f["kat"] not in INACTIVE_ROAD_KINDS and f.id() not in removed_ids]
     barrier = union_geometries(road_land + [barriers.fixed])
-    rest = obvod.difference(barrier)
+    rest = difference_or_self(obvod, barrier)
     return sorted([p for p in geometry_parts(rest) if p.area() > MIN_HON_PART_M2], key=north_to_south_key)
 
 
@@ -686,13 +680,14 @@ def inaccessible_hony_area_ha(network, hony, removed_ids):
 def remote_arable_area_ha(network, arable, removed_ids):
     """Area (ha) of arable land farther than 600 m from the active road network."""
     roads = union_geometries(active_roads(network, removed_ids))
-    return arable.difference(roads.buffer(600, 4)).area() / 1e4
+    remote = difference_or_self(arable, roads.buffer(600, 4))
+    return remote.area() / 1e4 if not remote.isEmpty() else 0
 
 
 def protected_share(geometry, protected_soil):
     """Share of the road land (3.5 m each side) on protected soil."""
     road_land = geometry.buffer(3.5, 2)
-    return road_land.intersection(protected_soil).area() / max(road_land.area(), 1)
+    return intersection_area(road_land, protected_soil) / max(road_land.area(), 1)
 
 
 def prune_new_roads(obvod, network, barriers, arable, protected_soil):
@@ -779,7 +774,7 @@ def finalize_road_network(network, arable, protected_soil):
     save(layer, "cesty_navrh")
     build_passing_places(layer)
     roads = union_geometries([f.geometry() for f in layer.getFeatures() if f["kat"] not in INACTIVE_ROAD_KINDS])
-    remote = arable.difference(roads.buffer(600, 4))
+    remote = difference_or_self(arable, roads.buffer(600, 4))
     remote_ha = remote.area() / 1e4 if not remote.isEmpty() else 0
     rows = road_proposal_rows(layer)
     header = ["kategória", "stav", "kategória cesty (STN 73 6109)", "dĺžka (km)", "šírka koruny (m)",
@@ -787,8 +782,8 @@ def finalize_road_network(network, arable, protected_soil):
     write_semicolon_csv(os.path.join(TAB, "C_UM1_cesty_navrh.csv"), header, rows)
     new_land = union_geometries([f.geometry().buffer(f["sirka_poz_m"] / 2, 2) for f in layer.getFeatures()
                                  if (f["stav"] or "").startswith("navrhovaná")])
-    print("new road land on protected soils (ha):", round(new_land.intersection(protected_soil).area() / 1e4, 2),
-          "of", round(new_land.area() / 1e4, 2))
+    print("new road land on protected soils (ha):", round(intersection_area(new_land, protected_soil) / 1e4, 2),
+          "of", round(new_land.area() / 1e4, 2) if not new_land.isEmpty() else 0)
     print("road proposal", rows, "arable >600 m from road (ha):", round(remote_ha, 2))
 
 
@@ -829,7 +824,7 @@ def merge_small_remnants(obvod, network, barriers, water):
             continue
         scored = []
         for contact_area, hon, contact in neighbours:
-            bridge = contact.intersection(obvod).difference(no_bridge)
+            bridge = difference_or_self(contact.intersection(obvod), no_bridge)
             for other in hony + isolated:
                 if other is not hon and bridge.boundingBox().intersects(other.boundingBox()):
                     bridge = bridge.difference(other)
@@ -910,7 +905,7 @@ def assign_hon_functions(hony, isolated):
         tpk = dominant_value_by_area(hon, soil_index, soil_features, "TPK")
         function = HON_FUNCTION_BY_VM1.get(dominant_value_by_area(hon, vm1_index, vm1_features, "kod"), "ostatné")
         reason = "súčasné využitie"
-        historic_meadow_share = hon.intersection(historic_meadows).area() / hon.area()
+        historic_meadow_share = intersection_area(hon, historic_meadows) / hon.area()
         if any(hon is x for x in isolated):   # remnant enclosed by MÚSES elements / water / roads -> grassed, not a hon
             remnant_count += 1
             code = "Z %d" % remnant_count
@@ -919,8 +914,8 @@ def assign_hon_functions(hony, isolated):
             hon_count += 1
             code = "Hon %d" % hon_count
             if function == "orná pôda":
-                slope_share = hon.intersection(steep).area() / hon.area()
-                landslide_share = hon.intersection(landslides).area() / hon.area() if not landslides.isEmpty() else 0
+                slope_share = intersection_area(hon, steep) / hon.area()
+                landslide_share = intersection_area(hon, landslides) / hon.area()
                 function, reason = arable_hon_function(tpk, slope_share, landslide_share, historic_meadow_share)
             elif function == "TTP":
                 reason = "existujúci TTP sa zachováva (TPK %s)" % tpk
@@ -968,7 +963,7 @@ def add_szo_feature(layer, counters, group, prefix, name, geometry, length=None)
 
 def exclude_forest_land(geometry, forest_land):
     """Geometry minus forest land (lesné pozemky stay forest land under LHP and are not SZO)."""
-    rest = geometry.difference(forest_land)
+    rest = difference_or_self(geometry, forest_land)
     return rest if not rest.isEmpty() else QgsGeometry()
 
 
@@ -1048,7 +1043,7 @@ def balance_szo_without_overlaps(szo):
     if not szo.commitChanges():
         raise RuntimeError(str(szo.commitErrors()))
     total = sum(f["vymera_bil_ha"] for f in szo.getFeatures()) * 1e4
-    if abs(total - taken.area()) > 1:
+    if abs(total - (0.0 if taken.isEmpty() else taken.area())) > 1:
         raise RuntimeError(f"SZO: inconsistent area balance ({total} vs {taken.area()} m2)")
     return taken
 
@@ -1081,7 +1076,7 @@ def build_szo_balance(obvod, network, road_classes, water):
     union = balance_szo_without_overlaps(szo)
     log_progress("saving szo layer")
     save(szo, "szo")
-    write_szo_csv(szo, union.area() / 1e4, obvod.area() / 1e4)
+    write_szo_csv(szo, union.area() / 1e4 if not union.isEmpty() else 0.0, obvod.area() / 1e4)
 
 
 # ------------------------------------------------------------ stage 13: balance 6.1 by land type
@@ -1098,12 +1093,11 @@ def build_land_type_balance(network, hon_layer, arable):
         [f.geometry() for f in gpkg_layer("biokoridory").getFeatures()] +
         [f.geometry() for f in gpkg_layer("interakcne").getFeatures() if f["stav"] != "existujúci"] +
         [f.geometry() for f in gpkg_layer("opatrenia").getFeatures() if f["kod"] in ("OP 2", "OP 3")]).intersection(arable)
-    if not new_roads.isEmpty():
-        new_vegetation = new_vegetation.difference(new_roads)
+    new_vegetation = difference_or_self(new_vegetation, new_roads)
     new_grassland = union_geometries(
         [f.geometry() for f in hon_layer.getFeatures() if f["funkcia"] == "TTP"] +
         [f.geometry() for f in gpkg_layer("opatrenia").getFeatures() if f["kod"] in ("OP 1", "OP 4", "OP 6")]).intersection(arable)
-    new_grassland = new_grassland.difference(union_geometries([new_roads, new_vegetation]))
+    new_grassland = difference_or_self(new_grassland, union_geometries([new_roads, new_vegetation]))
     road_ha, vegetation_ha, grassland_ha = (g.area() / 1e4 if not g.isEmpty() else 0
                                             for g in (new_roads, new_vegetation, new_grassland))
 

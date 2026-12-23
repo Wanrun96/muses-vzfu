@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import terrain_batch as batch  # noqa: E402
 from terrain_sources import GROUPS, sites  # noqa: E402
+from hon_summary import check_hony, summarize_hony  # noqa: E402
 
 
 def response(features, more=False):
@@ -21,6 +22,36 @@ def response(features, more=False):
 
 
 class TerrainTests(unittest.TestCase):
+    def test_no_hony_or_only_remnants(self):
+        empty = summarize_hony([])
+        self.assertEqual((empty.count, empty.maximum, empty.remnant_note()), (0, 0, ""))
+        self.assertNotIn("najväčší", empty.description())
+        small = summarize_hony([("Z 1", 1.25)])
+        self.assertEqual(small.description(), empty.description())
+        self.assertEqual((small.remnant_count, small.remnant_area), (1, 1.25))
+        self.assertTrue(small.remnant_note().startswith("Z 1 – izolované"))
+
+    def test_remnants_are_distinct_from_fields(self):
+        data = summarize_hony([("Z 1", 1), ("Hon 1", 10), ("Z 2", 3), ("Hon 2", 32.5)])
+        self.assertEqual((data.count, data.maximum, data.area), (2, 32.5, 42.5))
+        self.assertEqual((data.remnant_count, data.remnant_area), (2, 4))
+        self.assertIn("32,5 ha", data.description())
+        self.assertIn("Z 1 – 2", data.remnant_note())
+        for row in (("x", 1), ("Z 2", -1), ("Hon 1", float("nan"))):
+            with self.assertRaises(ValueError):
+                summarize_hony([row])
+
+    def test_field_area_changes_cannot_cancel_out_in_the_audit(self):
+        fields = [("Hon 1", 10.251), ("Hon 2", 28.378), ("Z 1", 3.004)]
+        table = [("Hon 2", 28.38), ("Z 1", 3), ("Hon 1", 10.25)]
+        self.assertEqual(check_hony(fields, table).count, 2)
+        with self.assertRaises(ValueError):
+            check_hony(fields, [("Hon 1", 10.24), ("Hon 2", 28.38), ("Z 1", 3.01)])
+        with self.assertRaises(ValueError):
+            check_hony(fields, table[:-1])
+        with self.assertRaises(ValueError):
+            check_hony(fields * 2, table * 2)
+
     def test_exactly_71_distinct_areas(self):
         order = sites()
         self.assertEqual(len(order), 71)

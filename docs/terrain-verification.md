@@ -12,6 +12,10 @@ Súbor `tabulky/vm1_qa.json` porovnáva každý druh využitia s počtom buniek 
 
 Pri oreze reliéfu sa pôvodná hranica bez zjednodušenia prenesie priamo na mriežku každého rastra. Skript zachováva hodnoty buniek a kontroluje ich po zápise. Pri WMS sa všetkých 25 vrstiev ZBGIS po prevode na polygóny znovu otvorí. Platná maska bez označených buniek má v GeoPackage zodpovedajúcu prázdnu vrstvu.
 
+Na mape VM 1 sa výmera najväčšieho dielu LPIS počíta len z časti vnútri obvodu. Pri vynechaní plôch lesa, ciest alebo prvkov MÚSES sa pri prázdnej vrstve zachová pôvodná geometria. Chyba geometrickej operácie preruší výpočet.
+
+V tabuľke `VZFU_hony.csv` označuje kód `Hon` samostatný hon a kód `Z` izolovaný zvyšok určený na zatrávnenie. Výsledná mapa aj kontrola uvádzajú tieto dve skupiny oddelene. Ak sú v obvode len zvyšky, mapa neuvádza najväčší hon. Pri kontrole série sa každý kód a výmera v tabuľke porovnávajú so záznamom v GeoPackage po zaokrúhlení na 0,01 ha.
+
 V správe a v poli `geological_coverage` súboru `project_qa.json` sa uvádza plocha pokrytá jednotlivými polygónovými vrstvami ŠGÚDŠ. Prekrývajúce sa plochy sa započítajú raz. Prvky, ktoré sa obvodu iba dotýkajú, k výmere neprispievajú. Územie bez údajov si vyžaduje overenie u poskytovateľa.
 
 Na mapách širších vzťahov sa prehľadová mapka, severka a mierka presunú do voľného priestoru medzi poznámkami a údajmi o projekte, ak by prekrývali obsah mapy a zmestia sa spolu do panelu. Pri nedostatku miesta sa zachová poloha v mapovom poli a prípadné prekrytie podkladu sa uvedie v zázname kontroly.
@@ -30,7 +34,7 @@ Poradie určuje `sites/t_order.txt`. Procesy získavajú hranice, OSM, WMS, tri 
 
 Čas začiatku série je uložený v `work/_tests/campaign.json`. Každé územie má `work/_tests/<územie>/sources.json` s kontrolnými súčtami, pre vrstvy ArcGIS aj s adresou služby, rozsahom, počtom prvkov a časom prevzatia. Súbory z predošlej série sa do novej série nezapočítajú. Po prerušení obnovte rovnakú sériu až po ukončení existujúcich pracovníkov. Znovu použite pôvodný príkaz. Súbežne nespúšťajte druhú kópiu spracovania rovnakých údajov.
 
-- `work/_tests/stats.csv` uvádza každý katastrálny kód, čakajúce vstupy, stav, overené listy, chyby a výmery.
+- `work/_tests/stats.csv` uvádza každý katastrálny kód, čakajúce vstupy, stav, overené listy, chyby a výmery. Stĺpce `n_hony` a `n_remnants` uvádzajú počty honov a izolovaných zvyškov.
 - `work/_tests/<územie>/stats.json` obsahuje podrobnosti o jednotlivých skriptoch a výstupoch.
 - `& $python tools/terrain_inspect.py --watch` nezávisle kontroluje referenčný kód katastra, geometriu, súradnicový systém, pokrytie rastrami a podiel nerozpoznaných buniek. Výsledky sú v `work/_tests/terrain.csv`.
 - `& $python tools/terrain_inspect.py --verify-clips` po príprave overí každú orezanú bunku výšok, expozície, LS, sklonu a tieňovania oproti hodnotám na pôvodnej mriežke. Počty buniek sú v `work/_tests/clip_checks.csv`.

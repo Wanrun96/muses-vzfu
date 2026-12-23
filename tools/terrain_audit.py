@@ -9,6 +9,7 @@ import sqlite3
 
 from terrain_sources import REPO, WORK
 import run_checks as qa
+from hon_summary import check_hony
 from source_catalog import LAYERS, read_collection
 
 
@@ -116,7 +117,9 @@ def outputs(root, limit):
                     "biokoridory", "interakcne", "opatrenia", "cesty_navrh"):
             if stored.get(key) != 5514:
                 issues.append(f"{key}: missing layer or wrong CRS")
-        metrics["max_hon_ha"] = db.execute("SELECT COALESCE(MAX(vymera_ha),0) FROM hony").fetchone()[0]
+        fields = check_hony(db.execute("SELECT kod, vymera_ha FROM hony"),
+                            ((r[0], float(r[1])) for r in rows(tab, "VZFU_hony.csv")[1:]))
+        metrics.update(max_hon_ha=fields.maximum, n_hony=fields.count, n_remnants=fields.remnant_count)
         if metrics["max_hon_ha"] > limit:
             issues.append(f"hon > {limit} ha")
         metrics["biocentres"] = db.execute("SELECT COUNT(*) FROM biocentra").fetchone()[0]

@@ -5,6 +5,7 @@ import os
 import sys, csv, math
 import maps_all as M
 from maps_all import *
+from hon_summary import summarize_hony
 import layout
 
 os.makedirs(os.path.join(OUT, "VZFU"), exist_ok=True); os.makedirs(os.path.join(OUT, "nahlad", "VZFU"), exist_ok=True)
@@ -395,22 +396,28 @@ def vysledna():
     hl = list(h.getFeatures())
     used = set(f["funkcia"] for f in hl)
     nh = lambda fn: sum(1 for f in hl if f["funkcia"] == fn and f["kod"].startswith("Hon"))
-    nz = sum(1 for f in hl if f["kod"].startswith("Z"))
+    summary = summarize_hony((f["kod"], f["vymera_ha"]) for f in hl)
+    nz = summary.remnant_count
+    remnants = " + zvyšok Z 1" if nz == 1 else (" + zvyšky Z 1 – %d" % nz if nz else "")
     categorized(h, "funkcia", [c for c in [("orná pôda", "orná pôda s protieróznou organizáciou (n = %d)" % nh("orná pôda"), fill_sym("#f7e59a", "#555555", 0.3)),
-                               ("TTP", "trvalé trávne porasty (n = %d honov%s)" % (nh("TTP"), " + zvyšky Z 1 – %d" % nz if nz else ""), fill_sym("#b5d98a", "#555555", 0.3)),
+                               ("TTP", "trvalé trávne porasty (n = %d honov%s)" % (nh("TTP"), remnants), fill_sym("#b5d98a", "#555555", 0.3)),
                                ("sady a záhrady", "sady a záhrady (n = %d)" % nh("sady a záhrady"), fill_sym("#e7a6c6", "#555555", 0.3)),
                                ("ostatné", "ostatné plochy", fill_sym("#e6e6e6", "#555555", 0.3))] if c[0] in used])
     label(h, "kod || '\\n' || format_number(vymera_ha, 1) || ' ha'", 6, "#333333", True)
-    s.add(h)
+    add_if(s, h)
     nd = vlayer("vm1_raw", "Lesy a plošná NDV", "kod IN (5,6,8)"); single(nd, fill_sym("#2f8a3a", "#2f8a3a", 0.1)); s.add(nd)
-    zz = [f for f in hl if f["kod"].startswith("Z")]; hl2 = [f for f in hl if f["kod"].startswith("Hon")]
-    ttp = [f for f in hl2 if f["funkcia"] == "TTP"]
+    ttp = [f for f in hl if f["kod"].startswith("Hon ") and f["funkcia"] == "TTP"]
     conv = [f for f in ttp if (f["dovod"] or "").startswith("zatrávnenie")]
-    s.notes = NOTE("VZFU-1", [("%d honov, najväčší %.1f ha; zvyšky < 8 ha pripojené k susedným honom." % (len(hl2), max(f["vymera_ha"] for f in hl2))).replace(".", ",", 1),
-               "TTP: %d honov (%.0f ha), z toho %d novozatrávnených z ornej pôdy: TPK T (pôdy pre TTP)," % (len(ttp), sum(f["vymera_ha"] for f in ttp), len(conv)),
-               "≥ 50 % honu na svahoch > 12° alebo ≥ 30 % na zosuvoch; TPK O1 sa vždy ponecháva ako orná.",
-               "Zdôvodnenie pre každý hon: tabulky/VZFU_hony.csv, stĺpec „dôvod funkcie“."])
-    if zz: s.notes.append("Z 1 – %d: izolované zvyšky (%.1f ha) uzavreté prvkami MÚSES – zatrávnenie." % (len(zz), sum(f["vymera_ha"] for f in zz)))
+    notes = [summary.description()]
+    if summary.count:
+        svah = f'{100 * VZ("ttp_podiel_svahy_12", 0.5):g}'.replace(".", ",")
+        zosuv = f'{100 * VZ("ttp_podiel_zosuvy", 0.3):g}'.replace(".", ",")
+        notes.extend([
+            "Počet honov TTP je %d (%.0f ha), z toho %d na zatrávnenie ornej pôdy." % (len(ttp), sum(f["vymera_ha"] for f in ttp), len(conv)),
+            f"Zatrávnenie pri TPK T, podiele svahov nad 12° ≥ {svah} % alebo zosuvov ≥ {zosuv} %.",
+            "Orná pôda TPK O1 sa ponecháva. Dôvody sú v stĺpci „dôvod funkcie“ v tabuľke honov."])
+    s.notes = NOTE("VZFU-1", notes)
+    if nz: s.notes.append(summary.remnant_note())
     s.notes.append("Tabuľky: tabulky/VZFU_hony.csv, VZFU_bilancia_SZO.csv, VZFU_bilancia_druhov.csv.")
     s.source = "Vlastný návrh VZFU; podklady VM 3 (MÚSES), C_UM-1 až C_UM-5a, ZBGIS © ÚGKK SR, NPPC–VÚPOP."
     s.render("x")
@@ -437,7 +444,7 @@ if __name__ == "__main__":
     for a in (sys.argv[1:] or MAPS.keys()):
         try:
             MAPS[a]()
-        except Exception as e:
+        except Exception:
             import traceback; traceback.print_exc(); print("FAILED", a); failed.append(a)
         layout.clear_sheet_overrides()
     if failed:   # run.py must see that sheets are missing (before 12/2026 this exited 0)

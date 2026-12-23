@@ -39,6 +39,41 @@ class PartitionTests(unittest.TestCase):
         partial = dict(type="relation", members=members[:2])
         self.assertTrue(osm_area(partial, tr).isEmpty())
 
+    def test_empty_masks_do_not_erase_polygons_or_road_lines(self):
+        from build_helpers import difference_or_self, intersection_area
+        from build_helpers import union_geometries
+        from qgis.core import QgsGeometry, QgsRectangle
+        from build_vzfu import exclude_forest_land
+
+        plot = QgsGeometry.fromRect(QgsRectangle(0, 0, 10, 10))
+        road = QgsGeometry.fromWkt("LINESTRING(0 5, 10 5)")
+        half = QgsGeometry.fromRect(QgsRectangle(0, 0, 5, 10))
+        for empty in (union_geometries([]), plot.difference(plot)):
+            self.assertEqual(exclude_forest_land(plot, empty).asWkb(), plot.asWkb())
+            self.assertEqual(difference_or_self(road, empty).length(), 10)
+            self.assertEqual(intersection_area(plot, empty), 0)
+            self.assertTrue(difference_or_self(empty, plot).isEmpty())
+        self.assertAlmostEqual(difference_or_self(plot, half).area(), 50)
+        self.assertAlmostEqual(difference_or_self(road, half).length(), 5)
+        self.assertAlmostEqual(intersection_area(half, plot), 50)
+        self.assertTrue(difference_or_self(plot, plot).isEmpty())
+
+    def test_hony_without_any_barriers_preserve_the_boundary(self):
+        from types import SimpleNamespace
+        from qgis.core import QgsGeometry, QgsRectangle
+        from build_vzfu import build_hony, remote_arable_area_ha, protected_share
+        from build_helpers import memory_layer
+
+        plot = QgsGeometry.fromRect(QgsRectangle(0, 0, 200, 300))
+        roads = memory_layer("MultiLineString", "roads", [("kat", "string")])
+        network = SimpleNamespace(removed_ids=set(), layer=roads)
+        fields = build_hony(plot, network, SimpleNamespace(fixed=QgsGeometry()))
+        self.assertEqual([f.area() for f in fields], [60000])
+        self.assertAlmostEqual(remote_arable_area_ha(network, plot, set()), 6)
+        self.assertEqual(remote_arable_area_ha(network, QgsGeometry(), set()), 0)
+        line = QgsGeometry.fromWkt("LINESTRING(0 0, 100 0)")
+        self.assertEqual(protected_share(line, QgsGeometry()), 0)
+
     def test_multipart_exterior_excludes_island_once(self):
         from build_helpers import boundary_parts
         from qgis.core import QgsGeometry
@@ -126,6 +161,19 @@ class PartitionTests(unittest.TestCase):
         self.assertAlmostEqual(info["percent"], 80)
         self.assertAlmostEqual(info["uncovered_ha"], 0.002)
         self.assertEqual(info["features"], 2)
+
+    def test_lpis_largest_part_counts_only_land_inside_project(self):
+        from build_helpers import add_feature, clipped_polygons, memory_layer
+        from qgis.core import QgsGeometry, QgsRectangle
+
+        boundary = QgsGeometry.fromRect(QgsRectangle(0, 0, 10, 10))
+        layer = memory_layer("MultiPolygon", "lpis", [("name", "string")])
+        self.assertEqual(list(clipped_polygons(layer, boundary)), [])
+        for start, stop in ((-100, 1), (2, 8), (10, 12)):
+            part = QgsGeometry.fromRect(QgsRectangle(start, 0, stop, 10))
+            add_feature(layer, part, ["test"])
+        areas = sorted(g.area() for g in clipped_polygons(layer, boundary))
+        self.assertEqual(areas, [10, 60])
 
     def test_historical_zero_rows_survive_geotiff_roundtrip(self):
         import numpy as np

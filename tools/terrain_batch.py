@@ -28,7 +28,7 @@ OUT = WORK / "_tests"
 CAMPAIGN = OUT / "campaign.json"
 GROUPS = ("osm", "wms", "terrain", "history", "vupop", "geology")
 METRICS = ("area_ha", "vm1_ha", "current_ha", "proposed_ha", "kc", "kn", "max_hon_ha", "biocentres",
-           "manual_review", "unknown_history_ha",
+           "n_hony", "n_remnants", "manual_review", "unknown_history_ha",
            "ppv_missing_m2", "ppv_outside_m2", "ppv_overlap_m2",
            "history_missing_m2", "history_outside_m2", "history_overlap_m2")
 

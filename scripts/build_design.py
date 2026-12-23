@@ -25,6 +25,7 @@ from scipy import ndimage as ndi
 # common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
 from common import CRS, GPKG, KU, RAST, RAW, ROOT, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, ppv_rules, save
 from build_helpers import validate_partition, layer_geometry, add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
+from build_helpers import difference_or_self
 import windbreaks
 from mspa import CORE, mspa
 from wind_chart import bearings, write_report
@@ -578,7 +579,7 @@ def add_unnamed_stream_corridors(biocorridors, first_number, obvod, osm_water, t
         if stream.length() < 800:
             continue
         strip = stream.buffer(10, 4)
-        polygon = strip.intersection(obvod).difference(designed)
+        polygon = difference_or_self(strip.intersection(obvod), designed)
         if polygon.area() < 0.5 * strip.area():
             continue
         code = "MBk %d" % number
@@ -678,7 +679,7 @@ def add_contour_strips(ip, axes, contours, arable_steep, obvod, muses_elements, 
     inside_blocks = arable_steep.buffer(-5, 2)
     near_elements = muses_elements.buffer(5, 2)
     for contour in contours.getFeatures():
-        line = contour.geometry().simplify(5).intersection(inside_blocks).difference(near_elements)
+        line = difference_or_self(contour.geometry().simplify(5).intersection(inside_blocks), near_elements)
         for part in geometry_parts(line):
             if part.type() != QgsWkbTypes.LineGeometry or part.length() < 150:
                 continue
@@ -705,7 +706,7 @@ def add_field_road_alleys(ip, axes, obvod, muses_elements, number):
             continue
         if road.intersection(open_land).length() < 0.7 * road.length():
             continue
-        alley = road.buffer(3, 2).intersection(obvod).difference(muses_elements)
+        alley = difference_or_self(road.buffer(3, 2).intersection(obvod), muses_elements)
         if alley.area() < 1000:
             continue
         add_feature(ip, alley, ["IP %d" % number,
@@ -845,7 +846,7 @@ def add_lpis_windbreaks(ip, axes, obvod, muses_elements, arable, number):
     for block in sorted(blocks, key=lambda block: -block.area()):
         block_in_frame = frame.to_frame(block)
         for _, line in windbreak_positions(block_in_frame, existing_wind_barriers(block_in_frame, barriers), rules, inset):
-            axis = frame.from_frame(line).difference(avoid)
+            axis = difference_or_self(frame.from_frame(line), avoid)
             for part in geometry_parts(axis):
                 if part.type() != QgsWkbTypes.LineGeometry or part.length() < 150:
                     continue
@@ -892,7 +893,7 @@ def stream_protection_strip(stream_lines, obvod, arable, muses_elements):
     """OP 1: grass strip 3–13 m from the stream axis on arable land, pieces larger than 300 m²."""
     streams = stream_lines.intersection(obvod)
     ring = streams.buffer(13, 4).difference(streams.buffer(3, 4))
-    strip = ring.intersection(arable).difference(muses_elements)
+    strip = difference_or_self(ring.intersection(arable), muses_elements)
     pieces = [piece for piece in geometry_parts(strip) if piece.area() > 300]
     return union_geometries(pieces)
 
@@ -907,7 +908,7 @@ def farmyard_isolation_belt(obvod, muses_elements):
     if built_up.isEmpty():
         return QgsGeometry()
     belt = built_up.buffer(15, 4).difference(built_up.buffer(1, 2))
-    return belt.intersection(obvod).difference(muses_elements)
+    return difference_or_self(belt.intersection(obvod), muses_elements)
 
 
 def proposed_road_belt(road, obvod, muses_elements):
@@ -915,8 +916,8 @@ def proposed_road_belt(road, obvod, muses_elements):
     if road.isEmpty():
         return QgsGeometry()
     belt = road.buffer(40, 4).difference(road.buffer(20, 4))
-    belt = belt.intersection(obvod).difference(muses_elements)
-    return belt.difference(vm1_union(11, 15, 16))
+    belt = difference_or_self(belt.intersection(obvod), muses_elements)
+    return difference_or_self(belt, vm1_union(11, 15, 16))
 
 
 def landslide_areas(obvod):

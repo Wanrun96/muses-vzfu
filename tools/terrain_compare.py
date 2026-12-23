@@ -6,6 +6,9 @@ Usage: python -X utf8 tools/terrain_compare.py
 import csv, glob, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from hon_summary import summarize_hony  # noqa: E402
+
 T = os.path.join(ROOT, "work", "_tests")
 
 
@@ -75,9 +78,12 @@ for sj in sorted(glob.glob(os.path.join(T, "t_*", "stats.json"))):
         d["bpej_ha"] = round(col_sum(bp, 5), 1)
     hony = rows(site, "VZFU_hony.csv")
     if hony:
-        d["n_hony"] = len(hony) - 1
-        d["hony_ha"] = round(col_sum(hony, 1), 1)
-        d["hony_max_ha"] = max((num(r[1]) or 0 for r in hony[1:]), default=0)
+        summary = summarize_hony((r[0], float(r[1].replace(",", "."))) for r in hony[1:])
+        d["n_hony"] = summary.count
+        d["hony_ha"] = round(summary.area, 1)
+        d["hony_max_ha"] = summary.maximum
+        d["n_remnants"] = summary.remnant_count
+        d["remnants_ha"] = round(summary.remnant_area, 1)
     dr = rows(site, "VZFU_bilancia_druhov.csv")
     if dr:
         cur = col_sum(dr, 1); new = col_sum(dr, 3)
@@ -117,7 +123,7 @@ flag("VZFU druhy current != proposed (>0.5 ha)", lambda d: abs(g(d, "druhy_cur_n
 flag("VM1 'ostatné plochy' > 15 %", lambda d: g(d, "ostatne_%") > 15)
 flag("TPK cover < 90 % of obvod", lambda d: "tpk_cover_%" in d and d["tpk_cover_%"] < 90)
 flag("TPK cover > 101 %", lambda d: g(d, "tpk_cover_%") > 101)
-flag("hony sum > obvod", lambda d: g(d, "hony_ha") > 1.01 * g(d, "obvod_ha"))
+flag("hony and remnants > obvod", lambda d: g(d, "hony_ha") + g(d, "remnants_ha") > 1.01 * g(d, "obvod_ha"))
 flag("historical map covers < 60 % of obvod", lambda d: "hist_cover_%" in d and d["hist_cover_%"] < 60)
 flag("historical arable = 0", lambda d: "hist_orna_ha" in d and not d["hist_orna_ha"])
 flag("KES proposed < current", lambda d: "kes_new" in d and d["kes_new"] < d["kes_cur"])

@@ -18,6 +18,34 @@ def union_geometries(geometries):
     return QgsGeometry.unaryUnion(non_empty)
 
 
+def difference_or_self(geometry, other):
+    """Keep the original when no features were unioned into the exclusion mask.
+
+    QGIS difference with a null mask otherwise returns a null result even for a
+    valid source. Explicit overlay errors must still stop processing.
+    """
+    if geometry.lastError() or other.lastError():
+        raise ValueError(geometry.lastError() or other.lastError())
+    if geometry.isEmpty() or other.isEmpty():
+        return geometry
+    result = geometry.difference(other)
+    if result.lastError() or result.isNull():
+        raise ValueError(result.lastError() or "Null result from difference of non-empty geometries")
+    return result
+
+
+def intersection_area(geometry, other):
+    """A missing optional footprint contributes zero, not the QGIS null area of -1."""
+    if geometry.lastError() or other.lastError():
+        raise ValueError(geometry.lastError() or other.lastError())
+    if geometry.isEmpty() or other.isEmpty():
+        return 0.0
+    result = geometry.intersection(other)
+    if result.lastError() or result.isNull():
+        raise ValueError(result.lastError() or "Null result from intersection of non-empty geometries")
+    return result.area()
+
+
 def geometry_parts(geometry):
     """Non-empty parts of a geometry; [] for an empty geometry."""
     if geometry.isEmpty():
@@ -117,18 +145,22 @@ def partition_metrics(boundary, features):
                 features=len(geoms))
 
 
-def source_coverage(layer, boundary):
-    """Measure the union of observations within a project, ignoring boundary-only contacts."""
+def clipped_polygons(layer, boundary):
+    """Yield the in-boundary polygon of each observation, ignoring line and point contacts."""
     from qgis.core import QgsFeatureRequest
 
     if boundary.isEmpty() or boundary.area() <= 0 or layer.geometryType() != Qgis.GeometryType.Polygon:
         raise ValueError(f"{layer.name()}: expected polygons and a non-empty project")
     request = QgsFeatureRequest().setFilterRect(boundary.boundingBox()).setNoAttributes()
-    pieces = []
     for feature in layer.getFeatures(request):
         part = layer_geometry(feature.geometry().intersection(boundary), Qgis.GeometryType.Polygon)
         if not part.isEmpty() and part.area() > 0:
-            pieces.append(part)
+            yield part
+
+
+def source_coverage(layer, boundary):
+    """Measure the union of observations within a project, ignoring boundary-only contacts."""
+    pieces = list(clipped_polygons(layer, boundary))
     combined = union_geometries(pieces)
     if combined.lastError() or (pieces and combined.isEmpty()):
         raise ValueError(f"{layer.name()}: failed to measure coverage")
