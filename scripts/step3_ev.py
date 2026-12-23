@@ -23,8 +23,14 @@ RUSES = cfg("ruses.skratka", "RÚSES")
 ops = {f["kod"]: f.geometry() for f in gpkg_layer("opatrenia").getFeatures()}
 ipn = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("interakcne").getFeatures() if f["stav"] != "existujúci"])
 
+def nullable_attribute(feature, name):
+    value = feature[name]
+    is_null = getattr(value, "isNull", None)
+    return None if value is None or (callable(is_null) and is_null()) else value
+
 els = [(f["kod"], f["nazov"], f["stav"], None, None, f["popis"], f.geometry()) for f in gpkg_layer("biocentra").getFeatures()] + \
-      [(f["kod"], f["nazov"], f["stav"], f["dlzka_m"], f["sirka_m"], "", f.geometry()) for f in gpkg_layer("biokoridory").getFeatures()]
+      [(f["kod"], f["nazov"], f["stav"], nullable_attribute(f, "dlzka_m"),
+        nullable_attribute(f, "sirka_m"), "", f.geometry()) for f in gpkg_layer("biokoridory").getFeatures()]
 def comp(g, items):
     c = collections.Counter()
     for k, gg in items:
@@ -82,7 +88,8 @@ def auto(kod, e):
         op.append("ponechať odumreté drevo, odstraňovať invázne druhy")
         return ch, "; ".join(oh), "; ".join(op)
     # MBk
-    return ("%s – podhorský potok s brehovými porastmi v doline (%s), dĺžka v obvode %s km" % (e["nazov"], "; ".join(list(v)[:3]), f((e["dlzka"] or 0) / 1000, 2)),
+    # TODO (FIX-3.8): generate description from channel type and elevation instead of hardcoded "podhorský potok"
+    return ("%s – potok s brehovými porastmi v doline (%s), dĺžka v obvode %s km" % (e["nazov"], "; ".join(list(v)[:3]), f((e["dlzka"] or 0) / 1000, 2)),
             "chýbajúce brehové porasty na úsekoch, splachy z ornej pôdy a TTP, priepusty pod cestami",
             "doplnenie brehových porastov (%s), ochranný pás bez orby š. 10 m, zachovať prirodzené koryto" % DREV[PPV_NIVA])
 out = ["# !Príloha č. 1: Evidenčné listy prvkov MÚSES",

@@ -4,11 +4,12 @@
 import os, sys, json, urllib.request, urllib.parse, time
 sys.path.insert(0, os.path.dirname(__file__))
 from fetch import get, overpass_query, RAW, X0, Y0, X1, Y1
-from site_cfg import DMR_EXT, cfg
+from site_cfg import DMR_EXT, cfg, qgis_paths
 from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem as CRS, QgsProject, QgsRectangle, QgsApplication
 
-QgsApplication.setPrefixPath(os.path.join(os.environ.get("QGIS_ROOT") or cfg("qgis", r"C:\Program Files\QGIS 4.2.3"), "apps", "qgis"), True)
+QgsApplication.setPrefixPath(qgis_paths()[0], True)
 app = QgsApplication([], False); app.initQgis()
+import atexit; atexit.register(app.exitQgis)   # bez exitQgis() QGIS na Linuxe pri skončení padá
 def tr(rect, dst):
     t = QgsCoordinateTransform(CRS("EPSG:5514"), CRS(dst), QgsProject.instance())
     return t.transformBoundingBox(rect)
@@ -37,12 +38,18 @@ if "dmr" in what:
 
 if "kn" in what:
     out = os.path.join(RAW, "katastre.geojson")
-    if not os.path.exists(out):
+    cached_features = []
+    if os.path.exists(out):
+        with open(out, encoding="utf8") as f:
+            cached_features = json.load(f).get("features", [])
+    if not cached_features:
         r = tr(QgsRectangle(X0 - 9000, Y0 - 9000, X1 + 9000, Y1 + 9000), "EPSG:4326")
         q = {"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": "cp:CP.CadastralZoning",
              "outputFormat": "application/json", "srsName": "EPSG:5514",
-             "bbox": "%f,%f,%f,%f,EPSG:4326" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())}
+             "bbox": "%f,%f,%f,%f,EPSG:4326" % (r.xMinimum(), r.yMinimum(), r.xMaximum(), r.yMaximum())}
         data = get("https://inspirews.skgeodesy.sk/geoserver/cp/ows?" + urllib.parse.urlencode(q), timeout=600)
+        if not json.loads(data).get("features"):
+            raise RuntimeError("Cadastral-zone WFS returned no features for the requested extent")
         open(out, "wb").write(data); print("kn bytes", len(data), data[:300])
 
 if "osm" in what:

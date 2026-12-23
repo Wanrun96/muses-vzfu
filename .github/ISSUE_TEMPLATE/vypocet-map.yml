@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+# Formulár na spustenie výpočtu máp (workflow issue-maps.yml). Nemeniť nadpisy polí – podľa nich sa formulár číta.
+name: Výpočet máp MÚSES a VZFU
+description: Spustí výpočet 39 mapových listov pre zadané katastrálne územie (približne 45 minút).
+title: "Výpočet máp: "
+labels: ["výpočet máp"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Po odoslaní formulára sa výpočet spustí automaticky. Výsledok (ZIP s mapami PDF, náhľadmi, tabuľkami a logom)
+        bude v komentári k tejto žiadosti približne o 45 minút. Naraz beží len jeden výpočet, ďalšie čakajú v poradí.
+
+        Obvod sa odvodí z hranice k. ú. po odpočítaní zastavaných plôch. Výstupy sú pracovný návrh – vyžadujú terénny
+        prieskum a odborné overenie.
+  - type: input
+    id: kod
+    attributes:
+      label: Kód katastrálneho územia
+      description: 6 číslic, napríklad 838039 pre Modru (kód nájdete na zbgis.skgeodesy.sk pri kliknutí na k. ú.).
+      placeholder: "838039"
+    validations:
+      required: true
+  - type: input
+    id: nazov
+    attributes:
+      label: Názov katastrálneho územia
+      description: Presne podľa katastra.
+      placeholder: Modra
+    validations:
+      required: true
+  - type: input
+    id: obec
+    attributes:
+      label: Obec
+      description: Nepovinné; prázdne = názov k. ú.
+  - type: input
+    id: okres
+    attributes:
+      label: Okres
+      placeholder: Pezinok
+    validations:
+      required: true
+  - type: dropdown
+    id: kraj
+    attributes:
+      label: Kraj
+      options:
+        - Bratislavský
+        - Trnavský
+        - Trenčiansky
+        - Nitriansky
+        - Žilinský
+        - Banskobystrický
+        - Prešovský
+        - Košický
+    validations:
+      required: true
+  - type: input
+    id: autor
+    attributes:
+      label: Autor na mapách
+      description: Nepovinné, napríklad meno a študijná skupina.

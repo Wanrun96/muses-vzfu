@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
 # VZFU – maps of part A (prieskumy a rozbory) and part C (návrh); notes as in maps_all.py (generated or from sites/*.yaml)
+import os
 import sys, csv, math
 import maps_all as M
 from maps_all import *
@@ -10,8 +11,10 @@ os.makedirs(os.path.join(OUT, "VZFU"), exist_ok=True); os.makedirs(os.path.join(
 A, C = layout.PART_A, layout.PART_C
 
 def ovr(code, part, fname, title=None, kind="Účelová mapa"):
-    layout.OVR = {"code": code, "part": part, "fname": "VZFU/" + fname, "kind": kind}
-    if title: layout.OVR["title"] = title
+    overrides = {"code": code, "part": part, "fname": "VZFU/" + fname, "kind": kind}
+    if title:
+        overrides["title"] = title
+    layout.queue_sheet_overrides(overrides)
 
 def tab(name):
     return list(csv.reader(open(os.path.join(ROOT, "tabulky", name), encoding="utf-8-sig"), delimiter=";"))[1:]
@@ -54,10 +57,13 @@ def a3a():
     br.append((9000, cols[-1], "> %d m" % v))
     r = class_raster(p, "Nadmorská výška (m n. m. Bpv)", br, 0.9)
     s.add(r); hillshade(s, 0.5)
-    d = dict(zmin="%d" % z.min(), zmax="%d" % z.max(), zmed="%d" % np.median(z), bpv=ha(bpv_offset()))
+    offset, source = bpv_offset_with_source()
+    offset_note = {"DVRM05": "Oficiálny model DVRM05, GKÚ.", "OSM": "Odhad z výškových kót OSM a DMR.",
+                   "manual": "Posun podľa nastavení územia."}
+    d = dict(zmin="%d" % z.min(), zmax="%d" % z.max(), zmed="%d" % np.median(z), bpv=ha(offset))
     s.notes = NOTE("A_UM-3a", ["Nadmorská výška obvodu %s – %s m n. m. Bpv (medián %s m)." % (d["zmin"], d["zmax"], d["zmed"]),
-                               "Výšky Bpv = elipsoidická výška DMR 5.0 (ETRS89) − %s m (kvázigeoid," % d["bpv"],
-                               "odhad z kót OSM – scripts/bpv_offset.py); presnosť prepočtu cca ± 1 – 2 m."], **d)
+                               "Výšky Bpv = elipsoidická výška DMR 5.0 (ETRS89) − %s m." % d["bpv"],
+                               offset_note.get(source, source)], **d)
     s.source = SRC("A_UM-3a", "DMR 5.0 © ÚGKK SR (INSPIRE WCS), prevzorkované na 10 m, prepočet do Bpv; tieňovaný reliéf (gdal hillshade).")
     s.render("x")
 
@@ -432,4 +438,4 @@ if __name__ == "__main__":
             MAPS[a]()
         except Exception as e:
             import traceback; traceback.print_exc(); print("FAILED", a)
-        layout.OVR = {}
+        layout.clear_sheet_overrides()

@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Anton Rakhno
+# SPDX-License-Identifier: GPL-3.0-only
+# Kontroly bez QGIS a bez sťahovania dát: syntax skriptov, konfigurácie území a testy spúšťača.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Testy (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Inštalácia PyYAML
+        run: python -m pip install --disable-pip-version-check pyyaml
+
+      - name: Kontrola syntaxe Python skriptov
+        run: python -m compileall -q run.py run_en.py scripts tools tests
+
+      - name: Kontrola konfigurácií území (sites/*.yaml)
+        shell: python
+        run: |
+          import glob, sys, yaml
+          files = sorted(glob.glob("sites/*.yaml"))
+          bad = []
+          for f in files:
+              try:
+                  data = yaml.safe_load(open(f, encoding="utf-8"))
+                  if not isinstance(data, dict):
+                      bad.append(f"{f}: koreň nie je mapovanie")
+              except yaml.YAMLError as e:
+                  bad.append(f"{f}: {e}")
+          print(f"Skontrolované: {len(files)} súborov")
+          if bad:
+              print("\n".join(bad)); sys.exit(1)
+
+      - name: Testy spúšťača
+        run: python -m unittest discover -s tests -v

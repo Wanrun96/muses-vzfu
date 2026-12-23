@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
 # Download data for the obvod from public Slovak GIS services (VÚPOP, ŠGÚDŠ): BPEJ, erosion, LPIS, geology, IG/HG
-import json, os, sys, urllib.request, urllib.parse, time, ssl
+import json, os, re, sys, urllib.request, urllib.parse, time, ssl
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import RAW, EXT
 ctx = ssl.create_default_context()
@@ -21,24 +21,42 @@ def get(url, data=None, tries=4, timeout=120):
             print("  retry", i, e); time.sleep(3)
     raise RuntimeError(url)
 
-# Overpass is often overloaded (429 / 502 / 504, or 200 with a "runtime error" remark): several mirrors, long back-off
-OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
-            "https://overpass.private.coffee/api/interpreter"]
+# Overpass API: hlavný server a zrkadlá; ďalšie sa skúsi, keď predchádzajúci zlyhá (napr. 502/429).
+# Vlastný server: premenná prostredia OVERPASS_URL.
+OVERPASS = [u for u in [os.environ.get("OVERPASS_URL"),
+                        "https://overpass-api.de/api/interpreter",
+                        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+                        "https://overpass.private.coffee/api/interpreter",
+                        "https://overpass.kumi.systems/api/interpreter"] if u]
 
-def overpass_query(ql, rounds=4, timeout=600):
+
+def overpass_query(ql, timeout=600, rounds=4):
+    """Výsledok dotazu Overpass QL (bytes) z prvého servera, ktorý odpovie."""
     body = urllib.parse.urlencode({"data": ql}).encode()
-    for i in range(rounds):
+    for attempt in range(rounds):
         for url in OVERPASS:
+            host = urllib.parse.urlsplit(url).hostname
             try:
                 data = get(url, data=body, tries=1, timeout=timeout)
-                rem = json.loads(data).get("remark", "")
-                if "runtime error" in rem or "timed out" in rem:
-                    raise RuntimeError(rem[:200])
-                return data
-            except Exception as e:
-                print("  overpass", url.split("/")[2], "round", i, e)
-        time.sleep(60 * (i + 1))
-    raise RuntimeError("Overpass: all mirrors failed")
+            except RuntimeError:
+                print("  Overpass nedostupný:", host)
+                continue
+            try:
+                result = json.loads(data)
+            except ValueError:  # niektoré zrkadlá vrátia 200 s HTML namiesto dát
+                msg = re.findall(rb"<strong[^>]*>(.*?)</strong>\s*:?\s*(.*?)</p>", data, re.S)
+                print("  Overpass neplatná odpoveď:", host, b" ".join(b" ".join(m) for m in msg)[:300] or data[:150])
+                continue
+            # A timeout may leave an "elements" array with only part of the requested data.
+            if isinstance(result, dict) and isinstance(result.get("elements"), list):
+                remark = str(result.get("remark", "")).lower()
+                if "runtime error" not in remark and "timed out" not in remark:
+                    return data
+                print("  Overpass:", host, remark[:200])
+        if attempt + 1 < rounds:
+            time.sleep(60 * (attempt + 1))
+    raise RuntimeError("Overpass: žiadny server neodpovedal")
+
 
 def arcgis(base, layer, name, buf=500, where="1=1", sr=5514, page=1000):
     out = os.path.join(RAW, name + ".geojson")
