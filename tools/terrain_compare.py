@@ -31,8 +31,9 @@ out = []
 for sj in sorted(glob.glob(os.path.join(T, "t_*", "stats.json"))):
     site = os.path.basename(os.path.dirname(sj))
     st = json.load(open(sj, encoding="utf8"))
-    m = st.get("meta", {})
-    d = dict(site=site, celok=m.get("celok", ""), exit=st["exit"], n_pdf=st["n_pdf"], min=st.get("duration_min"))
+    m = st.get("meta", st)
+    d = dict(site=site, celok=m.get("celok", ""), exit=st["exit"], n_pdf=st["n_pdf"], min=st.get("duration_min"),
+             hon_limit_ha=m.get("limit", 60))
     ob = rows(site, "obvod_vymery.csv")
     if not ob:
         out.append(d); continue
@@ -122,5 +123,5 @@ flag("historical arable = 0", lambda d: "hist_orna_ha" in d and not d["hist_orna
 flag("KES proposed < current", lambda d: "kes_new" in d and d["kes_new"] < d["kes_cur"])
 flag("no biocentre (MBc/RBc/NRBc)", lambda d: "n_MBc" in d and g(d, "n_MBc") + g(d, "n_RBc") + g(d, "n_NRBc") == 0)
 flag("forest > 60 % but no RBc/NRBc/RBk", lambda d: g(d, "les_%") > 60 and g(d, "n_RBc") + g(d, "n_NRBc") + g(d, "n_RBk") == 0)
-flag("hon > 100 ha", lambda d: g(d, "hony_max_ha") > 100)
+flag("hon above configured limit", lambda d: g(d, "hony_max_ha") > d["hon_limit_ha"])
 flag("Bpv offset outside 37–45 m", lambda d: "bpv_offset" in d and not 37 <= d["bpv_offset"] <= 45)

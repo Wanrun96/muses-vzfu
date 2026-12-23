@@ -94,7 +94,9 @@ def scale_bar_labels_fit(
     so only the numbers between ticks are compared.
     """
     segment_mm = segment * 1000.0 / scale
-    widths = [label_width(distance_label(segment * index)) for index in range(segments + 1)]
+    widths = [
+        label_width(distance_label(segment * index)) for index in range(segments + 1)
+    ]
     return all(
         (widths[index] + widths[index + 1]) / 2.0 + gap_mm <= segment_mm
         for index in range(segments)

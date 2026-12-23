@@ -10,7 +10,8 @@ import windbreaks
 from common import processing, raster_mask_layer
 from qgis.PyQt.QtGui import QColor
 
-SRC_BASE = "hranica obvodu PPÚ (zadanie), ZBGIS © ÚGKK SR, OpenStreetMap"
+SRC_BASE = (("hranica obvodu PPÚ zo zadania" if cfg("obvod_shp") else "odvodený obvod z hranice k. ú.")
+            + ", ZBGIS © ÚGKK SR, OpenStreetMap")
 RUSES = cfg("ruses.skratka", "RÚSES")
 RUSES_N = cfg("ruses.nazov", "")
 NREF = cfg("navrhovana_cesta.ref", "")

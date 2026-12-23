@@ -30,7 +30,9 @@ def map_notes_size(
     """(width, height) of the notes box placed inside the map frame."""
     width = min(MAP_NOTES_MAX_WIDTH_MM, frame_width * MAP_NOTES_MAX_FRAME_SHARE)
     inner = width - 2 * MAP_NOTES_PADDING_MM
-    height = text_height(notes_text(notes), inner, NOTES_FONT_SIZE, metrics, italic=True)
+    height = text_height(
+        notes_text(notes), inner, NOTES_FONT_SIZE, metrics, italic=True
+    )
     return width, height + 2 * MAP_NOTES_PADDING_MM
 
 

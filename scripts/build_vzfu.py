@@ -723,7 +723,8 @@ def prune_new_roads(obvod, network, barriers, arable, protected_soil):
     pruned_km = sum(f["dlzka_m"] for f in network.layer.getFeatures() if f.id() in network.removed_ids) / 1000
     print("pruned new VPC:", len(network.removed_ids), "km", round(pruned_km, 2))
     log_progress("deleting pruned roads from network")
-    network.layer.dataProvider().deleteFeatures(list(network.removed_ids))
+    if network.removed_ids and not network.layer.dataProvider().deleteFeatures(list(network.removed_ids)):
+        raise RuntimeError("Failed to remove redundant roads")
     network.removed_ids.clear()
 
 
@@ -732,13 +733,16 @@ def assign_road_codes(layer):
     """Codes HPC n, VPC n, PC n in feature order."""
     prefixes = {"HPC": "HPC", "VPC": "VPC", "prístupová": "PC"}
     counters = {"HPC": 0, "VPC": 0, "prístupová": 0}
-    layer.startEditing()
+    if not layer.startEditing():
+        raise RuntimeError("Cannot edit road codes")
     for f in layer.getFeatures():
         if f["kat"] in counters:
             counters[f["kat"]] += 1
             f["kod"] = "%s %d" % (prefixes[f["kat"]], counters[f["kat"]])
-            layer.updateFeature(f)
-    layer.commitChanges()
+            if not layer.updateFeature(f):
+                raise RuntimeError("Cannot assign road code " + f["kod"])
+    if not layer.commitChanges():
+        raise RuntimeError(str(layer.commitErrors()))
 
 
 def build_passing_places(layer):
@@ -828,6 +832,11 @@ def merge_small_remnants(obvod, network, barriers, water):
         scored = []
         for contact_area, hon, contact in neighbours:
             bridge = contact.intersection(obvod).difference(no_bridge)
+            for other in hony + isolated:
+                if other is not hon and bridge.boundingBox().intersects(other.boundingBox()):
+                    bridge = bridge.difference(other)
+                    if bridge.lastError():
+                        raise RuntimeError(bridge.lastError())
             joined = union_geometries([remnant, hon, bridge]) if not bridge.isEmpty() else union_geometries([remnant, hon])
             if joined.area() > HON_MAX:
                 continue
@@ -1026,15 +1035,23 @@ def balance_szo_without_overlaps(szo):
     Returns the union of all elements.
     """
     taken = QgsGeometry()
-    szo.startEditing()
+    if not szo.startEditing():
+        raise RuntimeError("Cannot edit SZO balance")
     for group in SZO_PRIORITY:
         for f in sorted([f for f in szo.getFeatures() if f["skupina"] == group], key=lambda f: f["kod"]):
             geometry = f.geometry().makeValid()
             exclusive = geometry if taken.isEmpty() else geometry.difference(taken)
             f["vymera_bil_ha"] = exclusive.area() / 1e4 if not exclusive.isEmpty() else 0.0
-            szo.updateFeature(f)
+            if exclusive.lastError() or not szo.updateFeature(f):
+                raise RuntimeError(f"SZO {f.id()}: cannot write exclusive area {exclusive.lastError()}")
             taken = geometry if taken.isEmpty() else taken.combine(geometry)
-    szo.commitChanges()
+            if taken.lastError():
+                raise RuntimeError(taken.lastError())
+    if not szo.commitChanges():
+        raise RuntimeError(str(szo.commitErrors()))
+    total = sum(f["vymera_bil_ha"] for f in szo.getFeatures()) * 1e4
+    if abs(total - taken.area()) > 1:
+        raise RuntimeError(f"SZO: inconsistent area balance ({total} vs {taken.area()} m2)")
     return taken
 
 
@@ -1132,6 +1149,13 @@ def main():
 
     hony, isolated = merge_small_remnants(obvod, network, barriers, water)
     hon_layer = assign_hon_functions(hony, isolated)
+    from network_review import review
+    from run_checks import write_json
+    from pathlib import Path
+    checks = review(gpkg_layer("cesty_navrh"), gpkg_layer("hony"), gpkg_layer("biokoridory"),
+                    gpkg_layer("biocentra"), obvod, float(vzfu_setting("napojenie_m", 1.0)))
+    write_json(Path(TAB) / "network_qa.json", checks)
+    print("Network issues to review:", len(checks["issues"]))
     build_szo_balance(obvod, network, road_classes, water)
     build_land_type_balance(network, hon_layer, arable)
 

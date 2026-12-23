@@ -19,15 +19,20 @@ def m(name):
     if not os.path.exists(p):
         raise FileNotFoundError(f"Missing WMS mask {name}: rerun fetch_wms.py")
     a = gdal.Open(p).ReadAsArray().astype(bool)
-    assert a.shape == (H, W), (name, a.shape)
+    if a.shape != (H, W):
+        raise ValueError(f"{name}: wrong mask size {a.shape}")
     return a
 
 def rast(layer, where=None, burn_all=False):
     ds = gdal.GetDriverByName("MEM").Create("", W, H, 1, gdal.GDT_Byte)
     ds.SetGeoTransform(GT); ds.SetProjection(srs.ExportToWkt())
     src = ogr.Open(GPKG); l = src.GetLayerByName(layer)
-    if where: l.SetAttributeFilter(where)
-    gdal.RasterizeLayer(ds, [1], l, burn_values=[1], options=["ALL_TOUCHED=TRUE"] if burn_all else [])
+    if l is None:
+        raise RuntimeError("Missing VM1 input: " + layer)
+    if where and l.SetAttributeFilter(where) != 0:
+        raise ValueError(f"{layer}: invalid filter {where}")
+    if gdal.RasterizeLayer(ds, [1], l, burn_values=[1], options=["ALL_TOUCHED=TRUE"] if burn_all else []) != 0:
+        raise RuntimeError(f"Cannot rasterize {layer}")
     return ds.ReadAsArray().astype(bool)
 
 def close(a, r):
@@ -45,6 +50,8 @@ def clean(a, minpix):
     return keep[lab]
 
 obvod = rast("obvod")
+if not obvod.any():
+    raise RuntimeError("Empty project mask")
 CLASSES = [  # code, name (legend VM1), color
     (1, "Orná pôda", "#f7e59a"),
     (2, "Trvalé trávne porasty (extenzívne využívané lúky)", "#b5d98a"),
@@ -108,7 +115,8 @@ b.SetColorTable(ct); b.WriteArray(lu); b.SetNoDataValue(0); ds.FlushCache()
 drv = ogr.GetDriverByName("GPKG"); g = drv.Open(GPKG, 1)
 if g.GetLayerByName("vm1_raw"): g.DeleteLayer("vm1_raw")
 lyr = g.CreateLayer("vm1_raw", srs, ogr.wkbPolygon); lyr.CreateField(ogr.FieldDefn("kod", ogr.OFTInteger))
-gdal.Polygonize(b, b, lyr, 0, [])
+if gdal.Polygonize(b, b, lyr, 0, []) != 0 or lyr.GetFeatureCount() == 0:
+    raise RuntimeError("Failed to polygonize VM 1")
 g = None; ds = None
 # area table
 rows = []

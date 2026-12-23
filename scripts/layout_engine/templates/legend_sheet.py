@@ -111,7 +111,10 @@ def plan_legend_sheet(
     for font_size, sizes in sizes_by_font.items():
         for columns in sorted(sizes):
             legend_w, legend_h = sizes[columns]
-            if legend_w <= legend_rect.width and legend_h + notes_h <= legend_rect.height:
+            if (
+                legend_w <= legend_rect.width
+                and legend_h + notes_h <= legend_rect.height
+            ):
                 return LegendSheetLayout(
                     page_format=page_format,
                     page_width=width,

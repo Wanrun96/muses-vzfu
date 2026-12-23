@@ -160,7 +160,7 @@ class LegendComponent:
         legend.adjustBoxSize()
         actual = legend.sizeWithUnits()
         # sizeWithUnits() can still be 0 x 0 here (seen on QGIS 4.2.3), which made the
-        # width check compare 0 mm (errors/E10); the renderer's minimum size is reliable.
+        # width check compare 0 mm (E10). Use the renderer's minimum size.
         minimum = self.minimum_size(legend, session.render_context)
         width = max(actual.width(), minimum.width())
         height = max(actual.height(), minimum.height())

@@ -1,211 +1,214 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
-"""Sequential test run of many sites (sites/t_order.txt) with statistics and cleanup.
+"""Resumable terrain verification, using python-qgis in a dedicated checkout.
 
-For every site: run.bat --site <site>, collect statistics into work/_tests/<site>/stats.json
-and a row in work/_tests/stats.csv, keep PDF maps, CSV tables, logs and small text outputs,
-then delete large data (work/<site>/data, PNG previews).
+  python tools/terrain_batch.py --prepare --watch   # new clean work/ or resume
+  python tools/terrain_batch.py --status            # inspect without running QGIS
+  python tools/terrain_batch.py --only t_mojs       # prepared site, retry failures
 
-Resumable: a site with an existing stats.json is skipped. Usage:
-    python tools/terrain_batch.py [--only t_mojs t_cicov] [--timeout-h 3] [--min-free-gb 15]
+All work products, logs and manual edits are retained. Data from before the start
+of the campaign cannot qualify as a fresh source. Providers retry independently.
 """
-import argparse, csv, glob, json, os, re, shutil, subprocess, sys, time
+import argparse
+import csv
+from datetime import datetime
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORK = os.path.join(REPO, "work")
-OUT = os.path.join(WORK, "_tests")
-EXPECTED_SHEETS = 39
+import yaml
+from terrain_sources import REPO, WORK, sites
+from terrain_audit import fingerprint, inputs, outputs, read_json
+import run_checks as qa
 
-
-def dir_size(path):
-    total = 0
-    for root, _, files in os.walk(path):
-        for f in files:
-            try:
-                total += os.path.getsize(os.path.join(root, f))
-            except OSError:
-                pass
-    return total
-
-
-def site_meta(site):
-    path = os.path.join(REPO, "sites", site + ".yaml")
-    text = open(path, encoding="utf8").read()
-    first = text.splitlines()[0]
-    m = re.match(r"# Testovacia konfigurácia: (.+?) – (.+)\.$", first)
-    kod = re.search(r'kod: "(\d+)"', text).group(1)
-    return {"ku": m.group(1) if m else site, "celok": m.group(2) if m else "", "kod": kod}
+OUT = WORK / "_tests"
+CAMPAIGN = OUT / "campaign.json"
+GROUPS = ("osm", "wms", "terrain", "history", "vupop", "geology")
+METRICS = ("area_ha", "vm1_ha", "current_ha", "proposed_ha", "kc", "kn", "max_hon_ha", "biocentres",
+           "ppv_missing_m2", "ppv_outside_m2", "ppv_overlap_m2",
+           "history_missing_m2", "history_outside_m2", "history_overlap_m2")
 
 
-def parse_stdout(text):
-    """Per-script status lines printed by run.py: '  script.py   OK  (12 s)'."""
-    scripts = []
-    for line in text.splitlines():
-        m = re.match(r"\s+(\S+\.py)\s+(.+?)\s+\((\d+) s\)\s*$", line)
-        if m:
-            scripts.append({"script": m.group(1), "ok": m.group(2) == "OK", "status": m.group(2), "s": int(m.group(3))})
-    return scripts
+def metadata(site):
+    path = REPO / "sites" / (site + ".yaml")
+    text = path.read_text(encoding="utf-8-sig")
+    config = yaml.safe_load(text)
+    if (path.parent / config["pracovny_priecinok"]).resolve() != (WORK / site).resolve():
+        raise ValueError(f"{site}: work folder outside the campaign")
+    return dict(ku=config["ku"]["nazov"], kod=str(config["ku"]["kod"]),
+                celok=text.splitlines()[0].partition(" \u2013 ")[2].rstrip("."),
+                limit=float((config.get("vzfu") or {}).get("hon_max_ha", 60)))
 
 
-def log_errors(logdir):
-    """Last exception line of every failed block and all warning-like lines from run logs."""
-    errors, warnings = [], []
-    for log in sorted(glob.glob(os.path.join(logdir, "run_*.log"))):
-        block, cmd = [], ""
-        for line in open(log, encoding="utf8", errors="replace").read().splitlines() + ["===== END"]:
-            if line.startswith("===== "):
-                tb = [l for l in block if re.match(r"^\w*(Error|Exception|Exit)\b|^\w+Error:|^RuntimeError|^SystemExit", l.strip())]
-                if any(l.startswith("Traceback") for l in block) or tb:
-                    errors.append({"cmd": cmd, "error": (tb[-1] if tb else block[-1] if block else "").strip()[:400]})
-                block, cmd = [], os.path.basename(line.split()[-1]) if line.split() else ""
-            else:
-                block.append(line)
-                low = line.lower()
-                if ("warn" in low or "varovanie" in low or "upozornenie" in low or "pozor" in low) and len(warnings) < 200:
-                    warnings.append(line.strip()[:300])
-    return errors, warnings
+def pending(site, since):
+    root = WORK / site
+    required = {"boundary": root / "tabulky/obvod_vymery.csv",
+                **{group: root / (group + ".ready") for group in GROUPS}}
+    return [key for key, path in required.items() if not path.is_file() or path.stat().st_mtime < since]
 
 
-def read_tables(tabdir):
-    tables = {}
-    for f in sorted(glob.glob(os.path.join(tabdir, "*.csv"))):
-        try:
-            rows = list(csv.reader(open(f, encoding="utf-8-sig", errors="replace"), delimiter=";"))
-        except Exception as e:  # keep going, record the problem
-            rows = [["read error", str(e)]]
-        tables[os.path.basename(f)] = rows[:200]
-    return tables
-
-
-def run_site(site, timeout_h):
-    meta = site_meta(site)
-    root = os.path.join(WORK, site)
-    dst = os.path.join(OUT, site)
-    os.makedirs(dst, exist_ok=True)
-    t0 = time.time()
-    cmd = ["cmd", "/c", os.path.join(REPO, "run.bat"), "--site", site]
+def progress(order, meta, since, results, active=None):
+    rows = []
+    for site in order:
+        missing = pending(site, since)
+        stats = results.get(site, {})
+        status = "running" if site == active else stats.get("status", "waiting" if missing else "ready")
+        row = dict(site=site, **meta[site], status=status, pending=" ".join(missing),
+                   exit=stats.get("exit"), duration_min=stats.get("duration_min"),
+                   n_pdf=stats.get("n_pdf", 0), expected=len(qa.CATALOG),
+                   errors=" | ".join(stats.get("errors", [])), finished=stats.get("finished"))
+        row.update({name: stats.get("metrics", {}).get(name) for name in METRICS})
+        rows.append(row)
+    path = OUT / "stats.csv"
     try:
-        p = subprocess.run(cmd, cwd=REPO, capture_output=True, timeout=timeout_h * 3600,
-                           encoding="utf8", errors="replace")
-        code, stdout, stderr = p.returncode, p.stdout, p.stderr
-    except subprocess.TimeoutExpired as e:
-        code = "timeout"
-        stdout = (e.stdout or b"").decode("utf8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        stderr = (e.stderr or b"").decode("utf8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
-        subprocess.run(["taskkill", "/F", "/T", "/IM", "python-qgis.exe"], capture_output=True)
-    duration = time.time() - t0
-    open(os.path.join(dst, "stdout.txt"), "w", encoding="utf8").write(stdout)
-    open(os.path.join(dst, "stderr.txt"), "w", encoding="utf8").write(stderr)
-
-    scripts = parse_stdout(stdout)
-    pdfs = sorted(os.path.relpath(f, os.path.join(root, "mapy")) for f in glob.glob(os.path.join(root, "mapy", "**", "*.pdf"), recursive=True))
-    sizes = {d: dir_size(os.path.join(root, d)) for d in ("data", "mapy", "tabulky", "log")}
-    errors, warnings = log_errors(os.path.join(root, "log"))
-    small = {}
-    for f in glob.glob(os.path.join(root, "data", "*.txt")):
-        small[os.path.basename(f)] = open(f, encoding="utf8", errors="replace").read()[:2000]
-    stats = dict(meta, site=site, exit=code, duration_min=round(duration / 60, 1),
-                 scripts=scripts, failed=[s["script"] for s in scripts if not s["ok"]],
-                 n_pdf=len(pdfs), missing_sheets=EXPECTED_SHEETS - len(pdfs), pdfs=pdfs,
-                 size_mb={k: round(v / 2**20, 1) for k, v in sizes.items()}, errors=errors,
-                 warnings=warnings, data_txt=small, tables=read_tables(os.path.join(root, "tabulky")),
-                 finished=time.strftime("%Y-%m-%d %H:%M:%S"))
-
-    # keep: PDFs, tables, logs (copied), historical control image; delete large data
-    for sub in ("tabulky", "log"):
-        if os.path.isdir(os.path.join(root, sub)):
-            shutil.copytree(os.path.join(root, sub), os.path.join(dst, sub), dirs_exist_ok=True)
-    hk = os.path.join(root, "data", "raw", "img", "hist_kontrola.png")
-    if os.path.exists(hk):
-        shutil.copy2(hk, os.path.join(dst, "hist_kontrola.png"))
-    shutil.rmtree(os.path.join(root, "data"), ignore_errors=True)
-    shutil.rmtree(os.path.join(root, "mapy", "nahlad"), ignore_errors=True)
-    stats["size_after_mb"] = round(dir_size(root) / 2**20, 1)
-
-    json.dump(stats, open(os.path.join(dst, "stats.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
-    row = {"site": site, "ku": meta["ku"], "kod": meta["kod"], "celok": meta["celok"], "exit": code,
-           "duration_min": stats["duration_min"], "n_pdf": len(pdfs), "failed": " ".join(stats["failed"]),
-           "n_errors": len(errors), "first_error": errors[0]["error"] if errors else "",
-           "data_mb": stats["size_mb"]["data"], "kept_mb": stats["size_after_mb"], "finished": stats["finished"]}
-    path = os.path.join(OUT, "stats.csv")
-    new = not os.path.exists(path)
-    with open(path, "a", encoding="utf-8-sig" if new else "utf8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(row), delimiter=";")
-        if new:
-            w.writeheader()
-        w.writerow(row)
-    return row
+        with path.with_suffix(".tmp").open("w", newline="", encoding="utf-8-sig") as file:
+            writer = csv.DictWriter(file, fieldnames=list(rows[0]), delimiter=";")
+            writer.writeheader()
+            writer.writerows(rows)
+        path.with_suffix(".tmp").replace(path)
+    except PermissionError:
+        print("Cannot update stats.csv while it is open for editing", flush=True)
+    return rows
 
 
-# ŠGÚDŠ (ags.geology.sk) is not awaited: it was down for days; prep1.py then creates empty geology layers.
-SERVICES = {"ÚGKK": "https://inspirews.skgeodesy.sk/geoserver/cp/ows?service=WFS&request=GetCapabilities",
-            "VÚPOP": "https://portal.vupop.sk/arcgis/rest/services?f=json"}
+def run_site(site, meta, since):
+    root = WORK / site
+    dst = OUT / site
+    dst.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    stats = dict(site=site, meta=meta, started=qa.now(), errors=[], n_pdf=0,
+                 exit=1, fingerprint=fingerprint(site), status="failed")
+    try:
+        sources = inputs(site, meta["kod"], since)
+        qa.write_json(dst / "sources.json", sources)
+        before = set((root / "log").glob("run_*.json"))
+        previous = qa.snapshot(root / "mapy")
+        required = ["ppv_qa.json", "history_qa.json", "kes.json", "VM1_bilancia_sucasne_vyuzitie.csv",
+                    "VZFU_hony.csv", "VZFU_bilancia_druhov.csv", "VZFU_bilancia_SZO.csv"]
+        stamps = {root / "tabulky" / name: qa.stamp(root / "tabulky" / name) for name in required}
+        env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONUTF8="1", KP_SITE=site, OPENBLAS_NUM_THREADS="1",
+                   QT_QPA_PLATFORM="offscreen")
+        # Previous independent stages include GRASS and Bpv. The normal runner re-imports
+        # service responses, then executes all dependent stages, including both map sets.
+        cmd = [sys.executable, "run.py", "--site", site, "--steps", "priprava", "vm1", "historia",
+               "muses", "vzfu", "mapy"]
+        with (dst / "stdout.txt").open("a", encoding="utf-8") as log:
+            print(stats["started"], *cmd, file=log, flush=True)
+            result = subprocess.call(cmd, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT)
+        stats["process_exit"] = result
+        maps = qa.verify_maps(root / "mapy", previous)
+        stats.update(maps=maps, n_pdf=len(maps["complete"]), missing_sheets=len(maps["incomplete"]))
+        reports = set((root / "log").glob("run_*.json")) - before
+        if len(reports) != 1:
+            raise RuntimeError(f"Expected one fresh run report, found {len(reports)}")
+        report = reports.pop()
+        run = read_json(report)
+        stats.update(log=run["log"], report=str(report), scripts=run["scripts"])
+        if result or run["status"] != "passed" or maps["incomplete"]:
+            stats["errors"].extend(run["errors"] or [f"run failed, exit={result}, {stats['n_pdf']} complete sheets"])
+        else:
+            for path, stamp in stamps.items():
+                if not path.is_file() or qa.stamp(path) == stamp:
+                    raise ValueError(f"Missing or unchanged: {path.name}")
+            metrics, errors = outputs(root, meta["limit"])
+            stats.update(metrics=metrics, errors=errors)
+            if fingerprint(site) != stats["fingerprint"]:
+                stats["errors"].append("Processing code or configuration changed during this run")
+        stats["data_txt"] = {"bpv_offset.txt": (root / "data/bpv_offset.txt").read_text(encoding="ascii")}
+        shutil.copytree(root / "tabulky", dst / "tabulky", dirs_exist_ok=True)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, KeyError, TypeError, IndexError) as exc:
+        stats["errors"].append(f"{type(exc).__name__}: {exc}")
+    if not stats["errors"] and stats["n_pdf"] == len(qa.CATALOG):
+        stats.update(status="passed", exit=0)
+    stats.update(finished=qa.now(), duration_min=round((time.monotonic() - started) / 60, 2))
+    qa.write_json(dst / "stats.json", stats)
+    return stats
 
 
-def wait_services(max_wait_h=24):
-    """Block until the ÚGKK and VÚPOP data services answer."""
-    import urllib.request
-    t0 = time.time()
-    while True:
-        down = []
-        for name, url in SERVICES.items():
-            try:
-                urllib.request.urlopen(url, timeout=60).read(100)
-            except Exception as e:
-                down.append("%s (%s)" % (name, str(e)[:80]))
-        if not down:
-            return True
-        if time.time() - t0 > max_wait_h * 3600:
-            print("services still down after %d h: %s" % (max_wait_h, ", ".join(down)), flush=True)
-            return False
-        print("%s waiting for: %s" % (time.strftime("%H:%M"), ", ".join(down)), flush=True)
-        time.sleep(600)
-
-
-def download_failed(site):
-    """True when a required VÚPOP layer failed to download during the run."""
-    for log in glob.glob(os.path.join(WORK, site, "log", "run_*.log")):
-        text = open(log, encoding="utf8", errors="replace").read()
-        if re.search(r"^FAIL (bpej|lpis) ", text, re.M):
-            return True
-    return False
+def start_workers():
+    workers = {}
+    groups = {name: ["terrain_collect.py", name, "--watch"] for name in ("boundaries", "osm", "wms")}
+    groups.update({name: ["terrain_sources.py", name] for name in ("vupop", "geology")})
+    groups["precompute"] = ["terrain_precompute.py", "--watch"]
+    for name, args in groups.items():
+        cmd = [sys.executable, str(REPO / "tools" / args[0]), *args[1:]]
+        with (OUT / (name + ".log")).open("a", encoding="utf-8") as log:
+            workers[name] = subprocess.Popen(cmd, cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+    return workers
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--only", nargs="+")
-    ap.add_argument("--timeout-h", type=float, default=3)
-    ap.add_argument("--min-free-gb", type=float, default=15)
-    a = ap.parse_args()
-    order = a.only or [l.strip() for l in open(os.path.join(REPO, "sites", "t_order.txt"), encoding="utf8") if l.strip()]
-    os.makedirs(OUT, exist_ok=True)
-    for i, site in enumerate(order, 1):
-        if os.path.exists(os.path.join(OUT, site, "stats.json")):
-            print("[%d/%d] %s skip (done)" % (i, len(order), site), flush=True)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    order = sites()
+    parser.add_argument("--only", nargs="+", choices=order)
+    parser.add_argument("--prepare", action="store_true", help="Start acquisition workers for the full list")
+    parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--status", action="store_true")
+    parser.add_argument("--min-free-gb", type=int, default=20)
+    args = parser.parse_args()
+    if args.prepare and (args.status or not args.watch or args.only):
+        parser.error("--prepare needs --watch and the full set of sites")
+    selected = args.only or order
+    meta = {site: metadata(site) for site in order}
+    OUT.mkdir(parents=True, exist_ok=True)
+    if not CAMPAIGN.is_file():
+        if not args.prepare or any((WORK / site / "data").exists() for site in order):
+            parser.error("Use --prepare --watch in a clean, dedicated work tree to obtain fresh data")
+        qa.write_json(CAMPAIGN, {"started_utc": qa.now(), "sites": order})
+    campaign = read_json(CAMPAIGN)
+    since = datetime.fromisoformat(campaign["started_utc"]).timestamp()
+    if order != campaign["sites"]:
+        raise ValueError("Site order differs from the original campaign")
+    results = {}
+    for site in order:
+        stats_path = OUT / site / "stats.json"
+        if not stats_path.is_file() or stats_path.stat().st_mtime < since:
             continue
-        free = shutil.disk_usage(REPO).free / 2**30
-        if free < a.min_free_gb:
-            print("STOP: only %.1f GB free" % free, flush=True)
-            sys.exit(2)
-        for attempt in range(3):
-            if not wait_services():
-                sys.exit(3)
-            print("[%d/%d] %s start %s (attempt %d)" % (i, len(order), site, time.strftime("%H:%M"), attempt + 1), flush=True)
-            shutil.rmtree(os.path.join(WORK, site), ignore_errors=True)
-            r = run_site(site, a.timeout_h)
-            if not download_failed(site):
-                break
-            # the service dropped during the run: keep the attempt for the statistics, run again
-            print("[%d/%d] %s download failed, retry" % (i, len(order), site), flush=True)
-            bad = os.path.join(OUT, "_retries", "%s_%d" % (site, attempt + 1))
-            shutil.rmtree(bad, ignore_errors=True)
-            shutil.move(os.path.join(OUT, site), bad)
-            with open(os.path.join(bad, "..", "retries.txt"), "a", encoding="utf8") as f:
-                f.write("%s attempt %d download failed %s\n" % (site, attempt + 1, time.strftime("%Y-%m-%d %H:%M")))
-        print("[%d/%d] %s exit=%s %s min pdf=%s failed=%s data=%s MB" % (i, len(order), site, r["exit"], r["duration_min"],
-              r["n_pdf"], r["failed"] or "-", r["data_mb"]), flush=True)
-    print("ALL DONE", flush=True)
+        data = read_json(stats_path)
+        if data.get("status") == "passed":
+            if (data.get("fingerprint") != fingerprint(site) or pending(site, since)
+                    or qa.verify_maps(WORK / site / "mapy", {})["incomplete"]):
+                data["status"] = "stale"
+                data["errors"] = ["Code, configuration, inputs or outputs changed"]
+        results[site] = data
+    if args.status:
+        from collections import Counter
+        rows = progress(order, meta, since, results)
+        print(Counter(r["status"] for r in rows))
+        print({k: sum(k not in r["pending"].split() for r in rows) for k in ("boundary", *GROUPS)})
+        return 0
+    workers = start_workers() if args.prepare else {}
+    finished = {site for site, data in results.items() if data["status"] == "passed"}
+    last = None
+    while not (WORK / "PAUSE_batch").exists():
+        rows = progress(order, meta, since, results)
+        current = tuple(sum(k not in r["pending"].split() for r in rows) for k in ("boundary", *GROUPS))
+        if last != current:
+            print(qa.now(), dict(zip(("boundary", *GROUPS), current)), flush=True)
+            last = current
+        for site in selected:
+            if site in finished or pending(site, since):
+                continue
+            if (WORK / "PAUSE_batch").exists() or shutil.disk_usage(WORK).free < args.min_free_gb * 2**30:
+                return 2
+            print(qa.now(), "START", site, flush=True)
+            progress(order, meta, since, results, site)
+            result = results[site] = run_site(site, meta[site], since)
+            finished.add(site)
+            progress(order, meta, since, results)
+            print(qa.now(), site, result["status"], result["n_pdf"], result["errors"], flush=True)
+        if not args.watch or all(s in finished for s in selected):
+            break
+        for name, worker in workers.items():
+            if worker.poll() not in (0, None):
+                print("Worker stopped:", name, worker.returncode, flush=True)
+                return 2
+        time.sleep(30)
+    return int(any(results.get(s, {}).get("status") != "passed" for s in selected))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -54,7 +54,7 @@ MAX_FALLBACK_ATTEMPTS = 8
 
 
 def _render_order(candidates: Sequence[LayoutCandidate]) -> List[LayoutCandidate]:
-    """Ranked candidates to try: the best ones, then up to MAX_FALLBACK_ATTEMPTS more."""
+    """Try top candidates, then up to MAX_FALLBACK_ATTEMPTS more."""
     return rank_candidates(candidates)[:MAX_RENDER_ATTEMPTS + MAX_FALLBACK_ATTEMPTS]
 
 
@@ -159,7 +159,9 @@ class LayoutEngine:
             validation = _with_attempt_diagnostics(
                 validation, plan, failures, extra_diagnostics
             )
-            return self._publish(sheet.code, name, built, context, candidate, validation)
+            return self._publish(
+                sheet.code, name, built, context, candidate, validation
+            )
         raise LayoutValidationError(
             "final layout failed validation for every candidate: %s"
             % " | ".join(item.describe() for item in failures)
@@ -215,7 +217,9 @@ class LayoutEngine:
             len(tiles),
             extra={"sheet": sheet.code},
         )
-        overview = self._render_overview(sheet, name, context, content, plan, tiles, tile_names)
+        overview = self._render_overview(
+            sheet, name, context, content, plan, tiles, tile_names
+        )
         overview_scale = sheet.scale
         for tile, tile_name in zip(tiles, tile_names):
             tile_context, tile_content = _tile_inputs(
@@ -253,7 +257,8 @@ class LayoutEngine:
                 ),
             )
             return self._render_plan(
-                sheet, name, overview_context, content, plan, extra_diagnostics=diagnostics
+                sheet, name, overview_context, content, plan,
+                extra_diagnostics=diagnostics,
             )
         finally:
             self.resources.release([index.id()])

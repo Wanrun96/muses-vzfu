@@ -104,6 +104,8 @@ def build_obvod_layers(
     )
     parts.setRenderer(QgsSingleSymbolRenderer(_boundary_outline()))
     label(parts, "'časť obvodu PPÚ'", 6.5, "#b00000", True, italic=True)
-    layers = [parts, boundary, excluded] if parts.featureCount() else [boundary, excluded]
+    layers = (
+        [parts, boundary, excluded] if parts.featureCount() else [boundary, excluded]
+    )
     # nothing excluded (shown as "0,0 ha" before 12/2026): no legend item for it
     return [layer for layer in layers if layer is not excluded or excluded_ha >= 0.05]

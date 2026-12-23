@@ -75,12 +75,13 @@ hist = {"orná pôda": A.get("orná pôda", 0), "lúky, pasienky, TTP": A.get("l
         "vody, mokrade": A.get("vodné toky", 0), "ostatné (zastavané, cesty, sady)": A.get("zastavané plochy (domy, dvory)", 0),
         "nerozpoznané (III. VM nečitateľná)": A.get(NEROZP, 0)}
 tot = sum(cur.values())
+hist_total = sum(hist.values())
 with open(os.path.join(TAB, "B_UM7_historicke_vs_sucasne.csv"), "w", newline="", encoding="utf-8-sig") as fh:
     w = csv.writer(fh, delimiter=";")
     w.writerow(["kategória", "1876 – 1884 (ha)", "1876 – 1884 (%)", "súčasnosť (ha)", "súčasnosť (%)", "zmena (ha)"])
     for k in ["orná pôda", "lúky, pasienky, TTP", "les, NDV", "vody, mokrade", "ostatné (zastavané, cesty, sady)",
               "nerozpoznané (III. VM nečitateľná)"]:
-        w.writerow([k, round(hist[k], 1), round(100 * hist[k] / tot, 1), round(cur.get(k, 0), 1), round(100 * cur.get(k, 0) / tot, 1),
+        w.writerow([k, round(hist[k], 1), round(100 * hist[k] / hist_total, 1), round(cur.get(k, 0), 1), round(100 * cur.get(k, 0) / tot, 1),
                     round(cur.get(k, 0) - hist[k], 1)])
-    w.writerow(["Spolu", round(sum(hist.values()), 1), round(100 * sum(hist.values()) / tot, 1), round(tot, 1), 100.0, round(tot - sum(hist.values()), 1)])
+    w.writerow(["Spolu", round(hist_total, 1), 100.0, round(tot, 1), 100.0, round(tot - hist_total, 1)])
 print("table written", {k: round(v, 1) for k, v in cur.items()})

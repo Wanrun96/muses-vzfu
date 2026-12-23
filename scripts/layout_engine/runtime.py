@@ -11,7 +11,9 @@ from __future__ import annotations
 import os
 from typing import Any, Optional, Tuple
 
-from qgis.core import QgsApplication, QgsFeatureRequest, QgsGeometry, QgsProject, QgsRectangle
+from qgis.core import (
+    QgsApplication, QgsFeatureRequest, QgsGeometry, QgsProject, QgsRectangle,
+)
 
 from .engine import EngineSettings, LayoutEngine
 from .export.manager import ExportManager
@@ -53,7 +55,7 @@ def create_engine(
 def north_arrow_path(qgis_root: str) -> str:
     """QGIS north arrow SVG.
 
-    Taken from the QGIS data directory (``pkgDataPath``), which is right on Windows and on Linux;
+    Taken from the QGIS data directory (``pkgDataPath``) on both Windows and Linux.
     ``<qgis_root>/apps/qgis`` exists only in Windows installations and is the fallback.
     """
     path = os.path.join(QgsApplication.pkgDataPath(), *NORTH_ARROW)

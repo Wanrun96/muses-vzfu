@@ -198,7 +198,8 @@ def legend_variants(
     variants = []
     for page_format in config.page_formats:
         for notes_on_map, notes_bit in notes:
-            for wide_panel, wide_bit in ((False, 0), (True, Concession.WIDE_PANEL.value)):
+            options = ((False, 0), (True, Concession.WIDE_PANEL.value))
+            for wide_panel, wide_bit in options:
                 for font_size, font_bit in fonts:
                     variants.append(
                         Variant(
@@ -210,7 +211,8 @@ def legend_variants(
                         )
                     )
     return sorted(
-        variants, key=lambda item: (FORMAT_ORDER.index(item.page_format), item.concession)
+        variants,
+        key=lambda item: (FORMAT_ORDER.index(item.page_format), item.concession),
     )
 
 

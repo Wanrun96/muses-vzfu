@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Synthetic overlay regressions. Never modify the configured site."""
+
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +13,20 @@ class PartitionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         require_qgis_site()
+
+    def test_only_connected_roads_count_for_access(self):
+        from network_review import reachable
+        from qgis.core import QgsGeometry
+
+        parts = [
+            QgsGeometry.fromWkt("LINESTRING(0 0,10 0)"),
+            QgsGeometry.fromWkt("LINESTRING(5 0,5 20)"),
+            QgsGeometry.fromWkt("LINESTRING(5 20.5,50 20.5)"),
+            QgsGeometry.fromWkt("LINESTRING(52 20.5,65 20.5)"),
+        ]
+        self.assertEqual(reachable(parts, [0], 1), {0, 1, 2})
+        self.assertEqual(reachable(parts, [0], 0), {0, 1})
+        self.assertFalse(reachable(parts, [], 1))
 
     def test_nested_geometry_collection_preserves_both_polygons(self):
         import build_helpers as h
@@ -50,8 +65,13 @@ class PartitionTests(unittest.TestCase):
 
     def test_altitude_precedence_and_custom_rules(self):
         import site_cfg as cfg
-        for height, expected in ((280, ["Al", "C"]), (500, ["Al", "Fc", "Fs", "C"]),
-                                 (720, ["Al", "Fms", "Fs", "C"]), (1200, ["Al", "Fs", "Fms", "C"])):
+
+        for height, expected in (
+            (280, ["Al", "C"]),
+            (500, ["Al", "Fc", "Fs", "C"]),
+            (720, ["Al", "Fms", "Fs", "C"]),
+            (1200, ["Al", "Fs", "Fms", "C"]),
+        ):
             rules = cfg._height_preset(height)
             self.assertEqual([r["kod"] for r in rules], expected)
             self.assertEqual(rules[-1]["pravidlo"], "ostatne")
@@ -66,7 +86,9 @@ class PartitionTests(unittest.TestCase):
         network = vz.RoadNetwork(None, QgsGeometry(), QgsGeometry())
         first = vz.equal_area_cut_line
         short = QgsGeometry.fromWkt("LINESTRING(800 0,800 10)")
-        with patch.object(vz, "equal_area_cut_line", side_effect=[short, first(field, 0, 0.45)]) as cut:
+        with patch.object(
+            vz, "equal_area_cut_line", side_effect=[short, first(field, 0, 0.45)]
+        ) as cut:
             line = vz.dividing_road(field, field, network)
         self.assertEqual(cut.call_count, 2)
         pieces = vz.geometry_parts(field.difference(line.buffer(3.5, 2)))
