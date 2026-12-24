@@ -1,14 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Credit a facility only for area outside higher priority facilities."""
-from qgis.core import QgsGeometry, QgsSpatialIndex
+from qgis.core import QgsGeometry, QgsGeometryParameters, QgsSpatialIndex
 
 from build_helpers import difference_or_self, geometry_parts
 
 
-def checked_union(parts):
+def checked_union(parts, *, grid=None):
     if not parts:
         return QgsGeometry()
-    result = parts[0] if len(parts) == 1 else QgsGeometry.unaryUnion(parts)
+    if grid is None:
+        result = parts[0] if len(parts) == 1 else QgsGeometry.unaryUnion(parts)
+    else:
+        params = QgsGeometryParameters()
+        params.setGridSize(grid)
+        result = QgsGeometry.unaryUnion(parts, params)
     if result.lastError() or result.isNull():
         raise ValueError(result.lastError() or "Null SZO union")
     return result
@@ -43,4 +48,10 @@ class Coverage:
         return area
 
     def union(self):
-        return checked_union(self.parts)
+        # Near-coincident edges in a large floating-point union can turn holes
+        # into land. Use a micrometre grid for this independent area check.
+        # The stored polygons and the priority calculation keep full precision.
+        result = checked_union(self.parts, grid=1e-6)
+        if self.parts and (result.isEmpty() or not result.isGeosValid()):
+            raise ValueError("Invalid SZO union")
+        return result

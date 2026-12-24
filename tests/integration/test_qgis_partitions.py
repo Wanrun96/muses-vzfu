@@ -39,6 +39,26 @@ class PartitionTests(unittest.TestCase):
         partial = dict(type="relation", members=members[:2])
         self.assertTrue(osm_area(partial, tr).isEmpty())
 
+    def test_szo_preserves_small_holes_with_nearly_coincident_edges(self):
+        from qgis.core import QgsGeometry, QgsRectangle
+        from szo_balance import Coverage
+
+        def rectangle(left, bottom, right, top):
+            return QgsGeometry.fromRect(QgsRectangle(left, bottom, right, top))
+
+        x, y = -414000, -1175000
+        outer = rectangle(x, y, x + 100, y + 100)
+        hole = rectangle(x + 25, y + 25, x + 31, y + 34)
+        ring = outer.difference(hole)
+        strip = rectangle(x + 31.00000001, y, x + 102, y + 100)
+        saved = strip.asWkb()
+        for order in ((ring, strip), (strip, ring)):
+            coverage = Coverage()
+            area = sum(coverage.claim(g) for g in order)
+            self.assertAlmostEqual(area, 10200 - 54, places=5)
+            self.assertAlmostEqual(coverage.union().area(), area, places=5)
+            self.assertEqual(strip.asWkb(), saved)
+
     def test_long_stream_list_round_trips_without_truncation(self):
         from build_helpers import add_feature, memory_layer
         from build_vzfu import join_names, text_field

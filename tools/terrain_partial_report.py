@@ -107,6 +107,30 @@ def history_ratio(row):
     return 100 * row["unknown_history_ha"] / row["area_ha"]
 
 
+def szo_summary(ok):
+    """Include the optional GDAL readback only for matching design runs."""
+    audit = BASE / "szo.csv"
+    if not audit.is_file():
+        return []
+    with audit.open(encoding="utf-8-sig", newline="") as stream:
+        by_site = {row["site"]: row for row in csv.DictReader(stream, delimiter=";")}
+    current = [by_site[r["site"]] for r in ok if r["site"] in by_site
+               and by_site[r["site"]]["design_finished"] == result(r["site"], "design").get("finished")]
+    if not current:
+        return []
+    passed = [r for r in current if r["status"] == "passed"]
+    errors = [r["site"] for r in current if r["status"] == "failed"]
+    lines = []
+    if passed:
+        largest = max(float(r["difference_m2"]) for r in passed)
+        lines.append(f"- [Независимая проверка баланса общих объектов SZO](szo.csv) прошла для {len(passed)} "
+                     f"из {len(ok)} проверенных территорий. Наибольшее расхождение между суммой площадей "
+                     f"без наложений и площадью объединённого контура — {number(largest, 5)} м² при допуске 1 м².")
+    if errors:
+        lines.append("- **Расхождения SZO требуют проверки** — " + ", ".join(errors) + ".")
+    return lines
+
+
 def review_notes(ok):
     largest = max(ok, key=lambda row: row["max_hon_ha"])
     limits = sorted({row["limit"] for row in ok})
@@ -123,6 +147,7 @@ def review_notes(ok):
              f"- Проверено полей — {number(sum(r['n_hony'] for r in ok), 0)}. "
              f"Остаточных участков — {sum(r['n_remnants'] for r in ok)}. "
              f"Территорий с превышением {limit} — {excess}."]
+    lines.extend(szo_summary(ok))
     if largest["max_hon_ha"]:
         lines.append(f"- Наибольшее поле занимает {number(largest['max_hon_ha'], 5)} га "
                      f"в [кадастре {largest['ku']}]({largest['site']}/tabulky/VZFU_hony.csv). "

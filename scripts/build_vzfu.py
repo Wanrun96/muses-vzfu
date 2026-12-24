@@ -1010,7 +1010,7 @@ def collect_szo_elements(obvod, network, road_classes, water):
     """Memory layer szo with all elements, before the balance."""
     stream_label = "vodný tok %s (SVP, š. p.)" % water.main_stream_name
     szo = memory_layer("MultiPolygon", "szo", [("kod", "string"), ("skupina", "string"), ("nazov", text_field(stream_label)),
-                                               ("dlzka_m", "double"), ("vymera_ha", "double"), ("vymera_bil_ha", "double")])
+                                               ("dlzka_m", "double"), ("vymera_ha", "double"), ("vymera_bil_ha", "double(20,8)")])
     counters = {}
     for f in network.layer.getFeatures():
         if f["kat"] in ("HPC", "VPC", "prístupová"):
