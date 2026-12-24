@@ -30,10 +30,11 @@ from common import GPKG, RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, sav
 from raster_io import clip_to_boundary
 from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 from build_helpers import difference_or_self, intersection_area
+from site_cfg import WITHOUT_VUPOP
 import windbreaks
 
 import processing
-from qgis.core import Qgis, QgsFeature, QgsGeometry, QgsPointXY, QgsSpatialIndex, QgsVectorLayer
+from qgis.core import Qgis, QgsGeometry, QgsPointXY, QgsSpatialIndex, QgsVectorLayer
 
 
 def vzfu_setting(key, default=None):
@@ -702,7 +703,10 @@ def prune_new_roads(obvod, network, barriers, arable, protected_soil):
     base_inaccessible = inaccessible_hony_area_ha(network, build_hony(obvod, network, barriers), set())
     print("hony without road access before pruning (ha):", round(base_inaccessible, 1))
     candidates = [f for f in network.layer.getFeatures() if f["stav"] == NEW_STRIP_ROAD]
-    candidates.sort(key=lambda f: (-protected_share(f.geometry(), protected_soil), -f["dlzka_m"]))
+    if protected_soil is None:
+        candidates.sort(key=lambda f: -f["dlzka_m"])
+    else:
+        candidates.sort(key=lambda f: (-protected_share(f.geometry(), protected_soil), -f["dlzka_m"]))
     log_progress("evaluating %d strip road candidates" % len(candidates))
     for candidate in candidates:
         log_progress("  testing candidate road %d" % candidate.id())
@@ -782,8 +786,11 @@ def finalize_road_network(network, arable, protected_soil):
     write_semicolon_csv(os.path.join(TAB, "C_UM1_cesty_navrh.csv"), header, rows)
     new_land = union_geometries([f.geometry().buffer(f["sirka_poz_m"] / 2, 2) for f in layer.getFeatures()
                                  if (f["stav"] or "").startswith("navrhovaná")])
-    print("new road land on protected soils (ha):", round(intersection_area(new_land, protected_soil) / 1e4, 2),
-          "of", round(new_land.area() / 1e4, 2) if not new_land.isEmpty() else 0)
+    if protected_soil is None:
+        print("Protected soil impact not evaluated without BPEJ")
+    else:
+        print("new road land on protected soils (ha):", round(intersection_area(new_land, protected_soil) / 1e4, 2),
+              "of", round(new_land.area() / 1e4, 2) if not new_land.isEmpty() else 0)
     print("road proposal", rows, "arable >600 m from road (ha):", round(remote_ha, 2))
 
 
@@ -878,6 +885,28 @@ def arable_hon_function(tpk, slope_share, landslide_share, historic_meadow_share
                          "TPK %s, %d %% na svahoch > 12°") % (tpk, round(100 * slope_share))
 
 
+def unclassified_hony(hony, isolated):
+    """Keep parcel geometry, numbering and access checks without inferring soil properties."""
+    layer = memory_layer("MultiPolygon", "hony", [("kod", "string"), ("vymera_ha", "double"),
+                         ("tpk", "string"), ("vod_eroz", "int"), ("funkcia", "string"), ("dovod", "string")])
+    counts = {"Hon": 0, "Z": 0}
+    for polygon in hony:
+        kind = "Z" if any(polygon is piece for piece in isolated) else "Hon"
+        counts[kind] += 1
+        code = f"{kind} {counts[kind]}"
+        area = polygon.area() / 1e4
+        reason = "Bez BPEJ a LPIS, vyžaduje doplnenie podkladov."
+        add_feature(layer, polygon, [code, area, None, None, "neurčená", reason])
+    save(layer, "hony")
+    # The memory provider rounds double fields to five decimals. Derive
+    # the published two-decimal values from the actual stored attributes.
+    rows = [[f["kod"], round(f["vymera_ha"], 2), "", "", f["funkcia"], f["dovod"]]
+            for f in gpkg_layer("hony").getFeatures()]
+    write_semicolon_csv(os.path.join(TAB, "VZFU_hony.csv"),
+                        ["hon", "výmera (ha)", "TPK", "vodná erózia", "funkcia", "poznámka"], rows)
+    return layer
+
+
 def assign_hon_functions(hony, isolated):
     """Layer hony and VZFU_hony.csv: code, dominant TPK, water erosion class, function and reason.
 
@@ -931,7 +960,7 @@ def assign_hon_functions(hony, isolated):
     header = ["hon", "výmera (ha)", "prevládajúca TPK", "ohrozenosť vodnou eróziou (0–4, podľa BPEJ)",
               "funkcia", "dôvod funkcie"]
     rows = []
-    for hon in hon_layer.getFeatures():
+    for hon in gpkg_layer("hony").getFeatures():
         rows.append([hon["kod"], round(hon["vymera_ha"], 2), hon["tpk"], hon["vod_eroz"], hon["funkcia"], hon["dovod"]])
     write_semicolon_csv(os.path.join(TAB, "VZFU_hony.csv"), header, rows)
     print("TTP hony:", [(f["kod"], round(f["vymera_ha"], 1)) for f in hon_layer.getFeatures() if f["funkcia"] == "TTP"])
@@ -977,7 +1006,8 @@ def collect_szo_elements(obvod, network, road_classes, water):
             name = "%s %s (%s, %s, pozemok š. %g m)" % (f["kod"], f["kat"], f["kategoria"], f["stav"], f["sirka_poz_m"])
             add_szo_feature(szo, counters, "spoločné – komunikačné", "SZO-DOP", name,
                             f.geometry().buffer(f["sirka_poz_m"] / 2, 2).intersection(obvod), f["dlzka_m"])
-    save_windbreak_layer()
+    if not WITHOUT_VUPOP:
+        save_windbreak_layer()
     for f in gpkg_layer("opatrenia").getFeatures():
         if f["kod"] == "OP 1":
             add_szo_feature(szo, counters, "spoločné – vodohospodárske", "SZO-VOD",
@@ -1114,7 +1144,11 @@ def build_land_type_balance(network, hon_layer, arable):
         rows.append([name, round(current, 2), round(change, 2), round(current + change, 2)])
     rows.append(["Spolu", round(sum(r[1] for r in rows), 2), round(sum(r[2] for r in rows), 2), round(sum(r[3] for r in rows), 2)])
     header = ["druh pozemku (podľa VM 1)", "súčasný stav (ha)", "zmena (ha)", "navrhovaný stav (ha)"]
-    write_semicolon_csv(os.path.join(TAB, "VZFU_bilancia_druhov.csv"), header, rows)
+    name = "VZFU_bilancia_druhov.csv"
+    if WITHOUT_VUPOP:
+        name = "VZFU_bilancia_druhov_pracovna.csv"
+        header[-1] = "pracovný stav bez pôdneho hodnotenia a funkcií honov (ha)"
+    write_semicolon_csv(os.path.join(TAB, name), header, rows)
     print("balance 6.1", rows)
 
 
@@ -1123,7 +1157,8 @@ def main():
     obvod = next(gpkg_layer("obvod").getFeatures()).geometry()
 
     prepare_bpv_rasters()
-    build_soil_layers(obvod)
+    if not WITHOUT_VUPOP:
+        build_soil_layers(obvod)
     water = build_water_layers(obvod)
     current_roads = build_current_roads(obvod)
     build_road_water_crossings(obvod, current_roads, water)
@@ -1134,13 +1169,14 @@ def main():
     network = propose_road_network(obvod, current_roads, water, strip_axes)
     barriers = build_fixed_barriers(obvod, water, strip_axes, network.belt_land)
     split_large_hony(obvod, network, barriers)
-    protected_soil = union_geometries([f.geometry() for f in gpkg_layer("bpej_obvod").getFeatures() if f["chranena"] == 1])
+    protected_soil = None if WITHOUT_VUPOP else union_geometries(
+        [f.geometry() for f in gpkg_layer("bpej_obvod").getFeatures() if f["chranena"] == 1])
     arable = vm1_union(1).intersection(obvod)
     prune_new_roads(obvod, network, barriers, arable, protected_soil)
     finalize_road_network(network, arable, protected_soil)
 
     hony, isolated = merge_small_remnants(obvod, network, barriers, water)
-    hon_layer = assign_hon_functions(hony, isolated)
+    hon_layer = unclassified_hony(hony, isolated) if WITHOUT_VUPOP else assign_hon_functions(hony, isolated)
     from network_review import review
     from run_checks import write_json
     from pathlib import Path

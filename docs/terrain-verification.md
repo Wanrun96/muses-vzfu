@@ -45,6 +45,27 @@ Poradie určuje `sites/t_order.txt`. Procesy získavajú hranice, OSM, WMS, tri 
 
 Stav `passed` znamená splnenie technických kontrol konkrétnej verzie výpočtu. Pri vektorovej PPV a historickom využití sa po opätovnom otvorení povoľuje najviac 1 m² medzier, 1 m² prekryvov a 1 m² mimo obvodu. Pri porovnaní rastrových výmer s vektorovým obvodom je pracovná tolerancia 1 % alebo 0,05 ha podľa väčšej hodnoty. Zaokrúhlená bilancia pred návrhom a po návrhu sa musí zhodovať do 0,1 ha. Pre hony platí `vzfu.hon_max_ha` s predvolenou hodnotou 60. Tieto hranice slúžia na technické porovnanie verzií.
 
+## Pracovná séria bez VÚPOP
+
+Pri nedostupnosti VÚPOP možno výslovne zvoliť pracovnú sériu pre 71 území. Výstupy vzniknú v `work/bez_vupop/<územie>`. Štandardné spracovanie naďalej vyžaduje všetky zdroje a 39 listov. Pri pracovnej sérii sa nepoužijú staršie snímky ani náhradné prázdne vrstvy.
+
+V novom pracovnom strome prvý príkaz postupne získa ostatné zdroje vrátane geológie a pripraví štyri nezávislé listy. Ak sú už v aktuálnej sérii pripravené, začnite kontrolou náhľadov. Premenná `$python` označuje Python QGIS podľa príkladu vyššie. Samostatný `python` potrebuje PyYAML, Pillow a PyMuPDF.
+
+```powershell
+& $python tools/terrain_partial.py --stage acquire
+python tools/terrain_exports.py --preview
+& $python tools/terrain_partial.py --stage base
+& $python tools/terrain_partial.py --stage design
+& $python tools/terrain_partial.py --stage maps
+python tools/terrain_partial_report.py --recheck
+```
+
+Pri súbežnom spracovaní rôznych území možno kroky `design`, `maps` a kontrolu spustiť s voľbou `--follow`. Opakované spustenie vynechá úspešné kroky. Ak treba po úprave zopakovať úspešný krok, použite napríklad `--stage design --only t_mojs --redo` a následne `--stage maps --only t_mojs`. Súčasne nesmie prebiehať druhý výpočet toho istého kroku na tom istom území. Po opätovnom spracovaní spustite kontrolu.
+
+Pracovná verzia overuje 29 listov vrátane štyroch už overených nezávislých máp. Zoznam desiatich vynechaných výstupov je v správe každého územia. Kontrola `verified_partial` zahŕňa opätovné otvorenie projektu, súčty výmer, geometriu PPV a historického využitia, každý hon a kontrolu PDF a PNG. Prehľad a výsledky sú v `work/bez_vupop/report.md`, `stats.csv` a `exports.csv`.
+
+VM 1 používa ZBGIS a OSM bez LPIS. Hony majú geometriu a výmeru, ich funkcia ostáva neurčená. V tabuľke sú TPK a trieda ohrozenia vodnou eróziou prázdne. Pri posudzovaní ciest chýba ochrana pôdy podľa BPEJ. Výpočet nepoužíva OP 6 ani návrh vetrolamov. KES a pracovná bilancia v `VZFU_bilancia_druhov_pracovna.csv` sú predbežné. Na ďalšie rozhodovanie treba doplniť chýbajúce zdroje a odborné posúdenie.
+
 ## Experimentálny doplnok
 
 Spustite `python tools/package_plugin.py`. V správcovi doplnkov QGIS nainštalujte `work/muses_vzfu.zip` zo súboru ZIP. Doplnok potrebuje lokálny repozitár a jeho závislosti. V ponuke MÚSES a VZFU vyberte dôveryhodný súbor `sites/*.yaml` z tohto repozitára. Panel ponúka celý výpočet aj prepočet od vybraných krokov. Pred prepočtom zatvorte príslušný projekt, aby vrstvy neblokovali zápis do GeoPackage.

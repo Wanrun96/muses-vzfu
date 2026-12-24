@@ -8,6 +8,37 @@ import numpy as np
 from osgeo import gdal, ogr
 
 
+def check_history_grid(src, gpkg):
+    """Reject missing observations inside the project, allowing NoData in the WMS margin."""
+    data = src.GetRasterBand(1).ReadAsArray()
+    nodata = src.GetRasterBand(1).GetNoDataValue()
+    if data.dtype != np.uint8 or (nodata is not None and nodata in range(5)):
+        raise ValueError("Invalid history grid or ambiguous NoData value")
+    invalid = data > 4
+    if invalid.any() and (nodata is None or np.any(data[invalid] != nodata)):
+        raise ValueError("Unknown historical class")
+    db = ogr.Open(str(gpkg))
+    layer = db.GetLayerByName("obvod")
+    for crs in (src.GetSpatialRef(), layer.GetSpatialRef()):
+        if crs is None or crs.GetAuthorityCode(None) != "5514":
+            raise ValueError("Expected historical grid and boundary in EPSG:5514")
+    x, dx, rx, y, ry, dy = src.GetGeoTransform()
+    x0, x1, y0, y1 = layer.GetExtent()
+    if (rx or ry or dx <= 0 or dy >= 0 or x0 < x or y1 > y or
+            x1 > x + src.RasterXSize * dx or y0 < y + src.RasterYSize * dy):
+        raise ValueError("Boundary outside historical raster")
+    if invalid.any():
+        mask = gdal.GetDriverByName("MEM").Create("", src.RasterXSize, src.RasterYSize, 1, gdal.GDT_Byte)
+        mask.SetProjection(src.GetProjection())
+        mask.SetGeoTransform(src.GetGeoTransform())
+        layer.ResetReading()
+        if gdal.RasterizeLayer(mask, [1], layer, burn_values=[1], options=["ALL_TOUCHED=TRUE"]) != 0:
+            raise ValueError("Cannot verify historical grid coverage")
+        if np.any(mask.ReadAsArray()[invalid]):
+            raise ValueError("Missing historical observations in project. Regenerate with hist_detect.py.")
+    return int(invalid.sum())
+
+
 def clip_to_boundary(source, output, gpkg):
     """Clip an aligned single-band grid to the exact EPSG:5514 polygon.
 

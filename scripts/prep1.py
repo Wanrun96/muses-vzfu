@@ -6,7 +6,7 @@ from common import *
 from pathlib import Path
 from qgis.PyQt.QtCore import QVariant
 from prep_base import import_base
-from source_catalog import LAYERS, read_collection
+from source_catalog import GROUPS, LAYERS, read_collection
 from run_checks import write_json
 
 # Validate every response before replacing layers in a previous project.
@@ -16,7 +16,8 @@ fields = {
     "geologia50": "in_tl popis utv", "igr50": "rajon_symb rajon_nazo",
     "hgr": "hgr utp",
 }
-counts = {n: len(read_collection(Path(RAW) / f"{n}.geojson")) for n in LAYERS}
+required = GROUPS["geology"] if WITHOUT_VUPOP else LAYERS
+counts = {n: len(read_collection(Path(RAW) / f"{n}.geojson")) for n in required}
 for n, count in counts.items():
     expected = fields.get(n, "").split()
     if count:
@@ -44,4 +45,9 @@ for n, count in counts.items():
     save(layer, n)
 write_json(Path(GPKG).with_name("source_qa.json"), counts)
 
-import_base()
+if not WITHOUT_VUPOP:
+    import_base()
+else:
+    # The independent preview has already imported the fresh cadastre and OSM.
+    for key in ("obvod", "katastre", "osm_water_l", "osm_landuse", "osm_roads", "chranene"):
+        gpkg_layer(key)

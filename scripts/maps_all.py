@@ -9,6 +9,7 @@ from layout import *
 import windbreaks
 from common import GPKG, processing
 from build_helpers import clipped_polygons
+from site_cfg import WITHOUT_VUPOP
 from functools import lru_cache
 from raster_io import clip_to_boundary
 from qgis.PyQt.QtGui import QColor
@@ -19,7 +20,10 @@ RUSES = cfg("ruses.skratka", "RÚSES")
 RUSES_N = cfg("ruses.nazov", "")
 NREF = cfg("navrhovana_cesta.ref", "")
 NOTE = lambda key, default, **v: text("poznamky." + key, default, **v)
-SRC = lambda key, default, **v: text("zdroje." + key, default, **v)
+def SRC(key, default, **v):
+    if WITHOUT_VUPOP:
+        return "Pracovná verzia bez VÚPOP. " + default
+    return text("zdroje." + key, default, **v)
 LEG = lambda key, default, **v: text("legenda." + key, default, **v)
 
 def clip(name, alias=None, subset=None):
@@ -213,6 +217,7 @@ def bum3a():
     s.notes = NOTE("B_UM-3a", [
         "%s: %s – %s m n. m. Bpv (medián %s m)." % (typ, d["zmin"], d["zmax"], d["zmed"]),
         "Priemerný sklon %s°; svahy nad 7° tvoria %s %% obvodu." % (d["sklon"], d["nad7"]),
+        "Vodná erózia podľa BPEJ nebola hodnotená." if WITHOUT_VUPOP else
         "Svahy nad 7° na ornej pôde sú ohrozené vodnou eróziou (B_UM-4b)."], **d)
     s.source = SRC("B_UM-3a", "DMR 5.0 © ÚGKK SR (INSPIRE WCS, výšky Bpv = h(ETRS89) − %s m), prevzorkované na 10 m, gdal slope." % d["bpv"], **d)
     s.render("B_UM_3a_sklon_reliefu")
@@ -428,7 +433,21 @@ def bum7():
          fill_sym("#7a4a8a", "#7a4a8a", 0.2, 200, "b_diagonal"))] if a.get(k, 0) > 0])
     label(hv, "if($area > 400000, kat, '')", 7, "#333333", True, italic=True)
     s.add(hv)
-    h = wms("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1", "Podklad: III. vojenské mapovanie (1876 – 1884), v sivej škále")
+    title = "Podklad: III. vojenské mapovanie (1876 – 1884), v sivej škále"
+    if WITHOUT_VUPOP:
+        # Use the exact WMS mosaic verified for this campaign's interpretation.
+        vrt = os.path.join(RAST, "hist_podklad.vrt")
+        x0, y0, x1, y1 = BBOX
+        image = gdal.Translate(vrt, os.path.join(RAW, "img", "hm3.jpg"), format="VRT",
+                               outputBounds=[x0, y1, x1, y0], outputSRS="EPSG:5514")
+        if image is None:
+            raise RuntimeError("Cannot georeference historical mosaic")
+        image = None
+        h = QgsRasterLayer(vrt, title)
+        if not h.isValid():
+            raise ValueError("Invalid history backdrop")
+    else:
+        h = wms("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1", title)
     if h.isValid():
         hs = QgsHueSaturationFilter(); hs.setGrayscaleMode(QgsHueSaturationFilter.GrayscaleLuminosity); h.pipe().set(hs)
         h.renderer().setOpacity(0.75)
@@ -451,7 +470,8 @@ def bum7():
 
 # ------------------------------------------------------------------ VM1
 def vm1_raster(op=1.0):
-    cl = [tuple(r) for r in csv.reader(open(os.path.join(ROOT, "data", "vm1_classes.csv"), encoding="utf8"))]
+    with open(os.path.join(ROOT, "data", "vm1_classes.csv"), encoding="utf8") as file:
+        cl = [tuple(r) for r in csv.reader(file)]
     r = pal_raster(os.path.join(RAST, "vm1_landuse.tif"), "Súčasná krajinná štruktúra", [(int(c), n, col) for c, n, col in cl])
     r.renderer().setOpacity(op)
     return r
@@ -463,6 +483,15 @@ def vm1():
     s.add(n, False)
     s.add(vm1_raster())
     A = vm1_areas(); tot = sum(A.values()) or 1
+    if WITHOUT_VUPOP:
+        s.notes = [
+            "ZBGIS a OSM bez doplnenia LPIS. Využitie poľnohospodárskej pôdy treba overiť.",
+            "Lesy tvoria %s %%, orná pôda %s %%, TTP %s %%, sady a záhrady %s %% obvodu." % tuple(
+                pct(100 * A.get(code, 0) / tot) for code in (5, 1, 2, 3)),
+            "Bilancia v tabuľke VM1_bilancia_sucasne_vyuzitie.csv."]
+        s.source = SRC("VM 1", "ZBGIS © ÚGKK SR, OpenStreetMap.")
+        s.render("VM_1_sucasne_vyuzitie_SKS")
+        return
     lp = max((part.area() / 1e4 for part in clipped_polygons(vlayer("lpis"), OBV())), default=0)
     s.notes = NOTE("VM 1", [
         "Plochy SKŠ z ZBGIS, LPIS a OSM, kontrola na ortofote. Lesy tvoria %s %%," % pct(100 * A.get(5, 0) / tot),
@@ -503,7 +532,8 @@ def vm2():
         "(–) " + ("; ".join(neg) if neg else "cesty, elektrické vedenia, intenzívne obrábaná orná pôda") + ".",
         protected_text(),
         "Skládky, invázne druhy a meliorácie doplniť terénnym prieskumom."])
-    s.source = SRC("VM 2", "ZBGIS © ÚGKK SR, LPIS, NPPC–VÚPOP, ŠGÚDŠ, OpenStreetMap%s; vlastná interpretácia." % (", " + RUSES if cfg("ruses.skratka") else ""))
+    s.source = SRC("VM 2", "ZBGIS © ÚGKK SR, ŠGÚDŠ, OpenStreetMap." if WITHOUT_VUPOP else
+                   "ZBGIS © ÚGKK SR, LPIS, NPPC–VÚPOP, ŠGÚDŠ, OpenStreetMap%s; vlastná interpretácia." % (", " + RUSES if cfg("ruses.skratka") else ""))
     s.render("VM_2_pozitivne_negativne_javy")
 
 # ------------------------------------------------------------------ VM3
@@ -546,6 +576,7 @@ def vm3():
     pv = {f["kod"]: f["vymera_ha"] for f in vlayer("ppv").getFeatures()}
     p0 = max(pv, key=pv.get) if pv else None
     s.notes = NOTE("VM 3", [
+        "Bez OP 6 a návrhu vetrolamov. Návrh vytvorený automaticky" if WITHOUT_VUPOP else
         "Podklady: VM 1, B_UM-3, 4b, 4c, 5 – 7%s. Návrh vytvorený automaticky" % (", " + RUSES if cfg("ruses.skratka") else ""),
         "(scripts/build_design.py) – overiť a upraviť: %d MBc, %d biokoridorov," % (bc.featureCount(), bk.featureCount()),
         "%d protieróznych pásov po vrstevnici (%s km) na ornej pôde nad 7°." % (len(ips), ha(sum(f["dlzka_m"] for f in ips) / 1000)),
@@ -553,7 +584,8 @@ def vm3():
         ("Dreviny podľa PPV (%s): %s." % (p0, PP.get(p0, "")))[:110] if p0 else "",
         "Názvy MBc podľa OSM – overiť na ZM SR. Bilancia: tabulky/bilancia_prvkov_MUSES.csv."])
     s.notes = [n for n in s.notes if n]
-    s.source = SRC("VM 3", "Vlastný návrh; podklady ZBGIS © ÚGKK SR, LPIS, NPPC–VÚPOP%s." % (", " + RUSES_N if RUSES_N else ""))
+    s.source = SRC("VM 3", "Vlastný návrh zo ZBGIS © ÚGKK SR, ŠGÚDŠ a OSM." if WITHOUT_VUPOP else
+                   "Vlastný návrh; podklady ZBGIS © ÚGKK SR, LPIS, NPPC–VÚPOP%s." % (", " + RUSES_N if RUSES_N else ""))
     s.render("VM_3_navrh_MUSES")
 
 MAPS = {"1": bum1, "2": bum2, "3a": bum3a, "3b": bum3b, "4a": bum4a, "4b": bum4b, "4c": bum4c, "5": bum5, "6": bum6, "7": bum7,

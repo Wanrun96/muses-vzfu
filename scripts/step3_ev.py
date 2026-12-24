@@ -13,7 +13,8 @@ DREV = {r["kod"]: r.get("dreviny", "pôvodné dreviny podľa PPV") for r in _rul
 PPV_NIVA = next((r["kod"] for r in _rules if r["pravidlo"] == "niva"), _rules[0]["kod"])      # trees along streams
 PPV_ZVYSOK = next((r["kod"] for r in _rules if r["pravidlo"] == "ostatne"), _rules[-1]["kod"])
 vm1 = [(f["kod"], f.geometry()) for f in gpkg_layer("vm1").getFeatures()]
-bp = [(f["BPEJ"], f["TPK"], str(f["Skupina"]), f.geometry()) for f in gpkg_layer("bpej").getFeatures() if f.geometry().intersects(obv)]
+bp = [] if WITHOUT_VUPOP else [(f["BPEJ"], f["TPK"], str(f["Skupina"]), f.geometry())
+                              for f in gpkg_layer("bpej").getFeatures() if f.geometry().intersects(obv)]
 ppv = [(f["kod"], f.geometry()) for f in gpkg_layer("ppv").getFeatures()]
 geo = [(f["in_tl"], f["popis"], f.geometry()) for f in gpkg_layer("geologia50").getFeatures() if f.geometry().intersects(obv)]
 _r6 = list(gpkg_layer("r6_navrh").getFeatures())
@@ -58,6 +59,9 @@ for kod, nm, st, dl, sir, popis, g in els:
                     vazby=nb, r6_m=round(r6.distance(g)) if r6 else 99999, arable_edge_ha=round(ar_adj, 2),
                     zosuv_ha=round(g.intersection(ops["OP 4"]).area() / 1e4, 2) if "OP 4" in ops else 0,
                     ip_ha=round(g.buffer(50, 2).intersection(ipn).area() / 1e4, 2))
+if WITHOUT_VUPOP:
+    for record in res.values():
+        record.update(bpej=None, tpk=None, mode="without-vupop")
 json.dump(res, open(os.path.join(ROOT, "tabulky", "ev.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
 
 # ---------------------------------------------------------------- evidenčné listy el.txt
@@ -95,6 +99,9 @@ def auto(kod, e):
 out = ["# !Príloha č. 1: Evidenčné listy prvkov MÚSES",
        "Evidenčné listy sú vyplnené z údajov projektu (GIS). Výmery a zloženie sú vypočítané v S-JTSK prekrytím prvku s vrstvami VM 1, BPEJ, PPV "
        "a geologickej mapy; malé rozdiely oproti tabuľke bilancie sú dôsledkom orezania na obvod. Položky, ktoré vyžadujú terénny prieskum, sú označené „terénny prieskum“."]
+if WITHOUT_VUPOP:
+    out[1] = ("Pracovná verzia bez VÚPOP. Výmery v S-JTSK vychádzajú zo ZBGIS, OSM, PPV a geologickej mapy. "
+              "Kategórie pôdy a ochrana pôdy sa neposudzovali.")
 for kod, e in res.items():
     kat = KAT.get(kod, KAT.get(kod.split()[0], ""))
     rozm = f"{f(e['area'])} ha" if kod.startswith("MBc") else (
@@ -103,11 +110,15 @@ for kod, e in res.items():
     tot = sum(e["vm"].values())
     pc = lambda x: "< 1" if x < 0.5 else f(x, 0)
     vm = "; ".join(f"{n} {f(v)} ha ({pc(100 * v / tot)} %)" for n, v in e["vm"].items() if v >= 0.05)
-    bps = [(k.split("|"), v) for k, v in e["bpej"].items() if v >= 0.05]
-    nob = e["area"] - sum(e["bpej"].values())
-    bt = "; ".join([f"bez BPEJ (nepoľnohospodárska pôda) {f(nob)} ha"] * (nob >= 0.05) + [f"{c} (sk. {s}) {f(v)} ha" for (c, s), v in bps])
-    prot = sum(v for k, v in e["bpej"].items() if k.split("|")[1] in "1234")
-    tpk = "; ".join(f"{t} {f(v)} ha" for t, v in e["tpk"].items() if v >= 0.05) or "–"
+    if WITHOUT_VUPOP:
+        soil = tpk = "nehodnotené, bez údajov VÚPOP"
+    else:
+        bps = [(k.split("|"), v) for k, v in e["bpej"].items() if v >= 0.05]
+        nob = e["area"] - sum(e["bpej"].values())
+        bt = "; ".join([f"bez BPEJ (nepoľnohospodárska pôda) {f(nob)} ha"] * (nob >= 0.05) + [f"{c} (sk. {s}) {f(v)} ha" for (c, s), v in bps])
+        prot = sum(v for k, v in e["bpej"].items() if k.split("|")[1] in "1234")
+        soil = f"{bt}; z toho chránená pôda sk. 1 – 4: {f(prot)} ha"
+        tpk = "; ".join(f"{t} {f(v)} ha" for t, v in e["tpk"].items() if v >= 0.05) or "–"
     pt = sum(e["ppv"].values())
     ppv_s = "; ".join(f"{p} – {PPVN.get(p, p)} ({pc(100 * v / pt)} %)" for p, v in e["ppv"].items() if v >= 0.05)
     ch, oh, op = MANUAL[kod][:3] if kod in MANUAL else auto(kod, e)
@@ -118,11 +129,12 @@ for kod, e in res.items():
             "|Katastrálne územie|%s (%s), okres %s|" % (KU["nazov"], KU["kod"], KU["okres"]),
             f"|Poloha (bod v prvku, S-JTSK)|Y = {f(e['Y'], 0)} m, X = {f(e['X'], 0)} m|",
             f"|Rozmery|{rozm}|", f"|Zloženie podľa SKŠ (VM 1)|{vm}|",
-            f"|BPEJ (skupina kvality)|{bt}; z toho chránená pôda sk. 1 – 4: {f(prot)} ha|",
+            f"|BPEJ (skupina kvality)|{soil}|",
             f"|Typologicko-produkčné kategórie|{tpk}|", f"|Potenciálna prirodzená vegetácia|{ppv_s}|",
             f"|Charakteristika|{ch}|", "|Druhové zloženie, invázne druhy|terénny prieskum|",
             f"|Ohrozenia a stresové faktory|{oh}|", f"|Navrhované opatrenia|{op}|", f"|Väzby na iné prvky ÚSES|{vaz}|",
-            "|Zdroj údajov|VM 1 a VM 3 (vlastné spracovanie), BPEJ (NPPC–VÚPOP), GM SR 1 : 50 000 (ŠGÚDŠ)%s, OSM / ZM SR (názvy)|" %
+            "|Zdroj údajov|VM 1 a VM 3 (vlastné spracovanie), " + ("" if WITHOUT_VUPOP else "BPEJ (NPPC–VÚPOP), ") +
+            "GM SR 1 : 50 000 (ŠGÚDŠ)%s, OSM / ZM SR (názvy)|" %
             (", " + cfg("ruses.nazov") if cfg("ruses.nazov") else ""),
             "|Dátum spracovania|%s, %s|" % (cfg("datum_text", ""), cfg("evidencne_listy.autor", cfg("autor", ""))), "SRC|Zdroj: vlastné spracovanie (%s)" % cfg("rok", "")]
 open(os.path.join(ROOT, "tabulky", "el.txt"), "w", encoding="utf-8").write("\n".join(out) + "\n")

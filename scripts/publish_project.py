@@ -8,6 +8,7 @@ import shutil
 import sys
 
 from common import CRS, GPKG, KU, RAST, ROOT, SITE, TAB, cfg, gpkg_layer
+from site_cfg import WITHOUT_VUPOP
 from build_helpers import source_coverage
 from review_store import compare
 from qgis.core import (
@@ -93,6 +94,8 @@ def attach(project, group, layer, visible):
 def publish(preview=False):
     project = QgsProject()
     title = "Podklady" if preview else "MÚSES a VZFU"
+    if WITHOUT_VUPOP:
+        title += " · pracovná verzia bez VÚPOP"
     project.setTitle(f"{title} · {KU['nazov']} ({KU['kod']})")
     project.setCrs(CRS)
     project.setFilePathStorage(Qgis.FilePathType.Relative)
@@ -102,6 +105,10 @@ def publish(preview=False):
     for name, layers in groups:
         group = project.layerTreeRoot().addGroup(name)
         for key, label, color, visible in layers:
+            if WITHOUT_VUPOP and key in ("bpej", "lpis"):
+                continue
+            if WITHOUT_VUPOP and key == "hony":
+                label = "Hony bez určenia funkcie"
             layer = gpkg_layer(key)
             layer.setName(label)
             layer.setCustomProperty("muses/source", key)
@@ -151,16 +158,19 @@ def publish(preview=False):
 
 
 def report(target, count):
+    from partial_catalog import SKIPPED, SUPPORTED, REUSED
     maps = qa.verify_maps(WORK / "mapy", {})
-    if maps["incomplete"]:
-        raise ValueError(f"{len(maps['incomplete'])} incomplete sheets")
+    expected = SUPPORTED if WITHOUT_VUPOP else qa.CATALOG
+    if set(maps["complete"]) != set(expected):
+        raise ValueError("Sheet catalog does not match the selected mode")
     ppv, history, kes, network = [read(TABLES / name) for name in
                                   ("ppv_qa.json", "history_qa.json", "kes.json", "network_qa.json")]
     if not ppv["passed"] or not history["passed"]:
         raise ValueError("Invalid PPV or historical coverage")
     source_counts = read(WORK / "data/source_qa.json")
     sources = qa.input_manifest(WORK)
-    with (TABLES / "VZFU_bilancia_druhov.csv").open(encoding="utf-8-sig") as file:
+    balance = "VZFU_bilancia_druhov_pracovna.csv" if WITHOUT_VUPOP else "VZFU_bilancia_druhov.csv"
+    with (TABLES / balance).open(encoding="utf-8-sig") as file:
         totals = list(csv.reader(file, delimiter=";"))[-1]
     unknown = sum(f.geometry().area() for f in gpkg_layer("hist_vyuzitie").getFeatures()
                   if str(f["kat"]).startswith("nerozpoznané"))
@@ -217,13 +227,24 @@ def report(target, count):
         f"Overených bolo {len(maps['complete'])} listov s náhľadmi.",
         "", "[Tabuľky](tabulky/) · [Mapy](mapy/) · [Záznam kontroly](tabulky/project_qa.json)",
     ]
+    if WITHOUT_VUPOP:
+        lines[1:1] = [
+            "", "**Pracovná verzia bez VÚPOP.** Rozsah je 29 z 39 listov. Štyri nezávislé mapy pochádzajú "
+            "z overenej prípravy tej istej série.", "",
+            "Využitie pôdy vychádza zo ZBGIS a OSM bez LPIS. Funkcie honov, kvalita a ochrana pôdy, "
+            "vodná a veterná erózia podľa BPEJ, OP 6 a návrh vetrolamov sa neposudzovali. "
+            "Trasy ciest treba overiť voči chráneným pôdam. KES aj bilancie sú predbežné.",
+            "", "### Vynechané listy", "", *[f"- {name} · {why}" for name, why in SKIPPED.items()]]
     (WORK / "sprava.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     qa.write_json(TABLES / "project_qa.json", dict(
         generated_utc=qa.now(), project=target.name, layers=count, derived_boundary=DERIVED,
+        mode="without-vupop" if WITHOUT_VUPOP else "full",
+        skipped=SKIPPED if WITHOUT_VUPOP else {}, reused=list(REUSED) if WITHOUT_VUPOP else [],
         unknown_history_ha=unknown / 10000, area_ha=area, notes=checks, issues=network["issues"],
         decisions=decisions, geological_coverage=coverage,
         outputs={p.relative_to(WORK).as_posix(): qa.digest(p)
-                 for p in (target, WORK / "sprava.md", *qa.snapshot(WORK / "mapy"))},
+                 for p in [target, WORK / "sprava.md",
+                           *(p for name in expected for p in qa.output_paths(WORK / "mapy", name))]},
     ))
 
 

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Nastavenia katastrálneho územia (sites/<nazov>.yaml) a cesty k pracovnému priečinku.
 # Modul nepotrebuje QGIS – používajú ho aj sťahovacie skripty a skripty len s GDAL/numpy.
-import os, sys, math
+import os, math
 import yaml
 import numpy as np
 from cli_i18n import cli_text
@@ -35,6 +35,13 @@ def _load():
 
 
 SITE = _load()
+# Only the explicitly selected, isolated terrain run may omit VÚPOP.
+WITHOUT_VUPOP = os.environ.get("KP_TERRAIN_MODE") == "without-vupop"
+if WITHOUT_VUPOP:
+    if not SITE["_slug"].startswith("t_") or SITE.get("obvod_shp"):
+        raise ValueError("This mode requires a terrain campaign site with a derived boundary")
+    SITE["_work"] = os.path.join(REPO, "work", "bez_vupop", SITE["_slug"])
+    SITE["_obvod_shp"] = os.path.join(SITE["_work"], "data", "obvod_z_ku.gpkg")
 
 
 def cfg(key, default=None):

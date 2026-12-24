@@ -7,7 +7,7 @@ from scipy import ndimage as ndi
 from osgeo import gdal, ogr, osr
 gdal.UseExceptions()
 sys.path.insert(0, os.path.dirname(__file__))
-from site_cfg import ROOT, RAW, RAST, GPKG, TAB, BBOX, cfg
+from site_cfg import ROOT, RAW, RAST, GPKG, TAB, BBOX, cfg, WITHOUT_VUPOP
 from vm1_grid import clean, counts
 WMSD = os.path.join(RAW, "wms")
 X0, Y0, X1, Y1 = BBOX
@@ -73,9 +73,16 @@ lu = np.zeros((H, W), np.uint8)
 def put(mask, code):
     lu[mask] = code
 
-put(m("orna") | rast("lpis", "KULTURA_SK = 'OP'"), 1)
-put(clean(m("luka") | rast("lpis", "KULTURA_SK = 'TTP'"), 200), 2)
-put(clean(m("sad_zahrada") | rast("lpis", "KULTURA_SK IN ('SAD','VIN','TP','OS','VO','VI')"), 200), 3)   # LPIS: SAD ovocný sad, VIN vinica, TP trvalé plodiny
+def agriculture(mask, where):
+    observed = m(mask)
+    if not WITHOUT_VUPOP:
+        observed |= rast("lpis", where)
+    return observed
+
+
+put(agriculture("orna", "KULTURA_SK = 'OP'"), 1)
+put(clean(agriculture("luka", "KULTURA_SK = 'TTP'"), 200), 2)
+put(clean(agriculture("sad_zahrada", "KULTURA_SK IN ('SAD','VIN','TP','OS','VO','VI')"), 200), 3)
 put(clean(m("uzitkova_zelen"), 200), 4)
 put(clean(close(m("travnaty_krovinaty"), 2), 150), 6)
 put(clean(m("les"), 300), 5)
@@ -111,7 +118,7 @@ ct = gdal.ColorTable()
 for c, n, col in CLASSES:
     ct.SetColorEntry(c, tuple(int(col[i:i + 2], 16) for i in (1, 3, 5)) + (255,))
 b.SetColorTable(ct); b.SetNoDataValue(0); b.WriteArray(lu); ds.FlushCache()
-del lu
+lu = None
 if not np.array_equal(counts(b.ReadAsArray(), len(cells)), cells):
     raise RuntimeError("VM1 class counts changed while saving the raster")
 

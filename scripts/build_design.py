@@ -26,6 +26,7 @@ from scipy import ndimage as ndi
 from common import CRS, GPKG, KU, RAST, RAW, ROOT, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, ppv_rules, save
 from build_helpers import validate_partition, layer_geometry, add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 from build_helpers import difference_or_self
+from site_cfg import WITHOUT_VUPOP
 import windbreaks
 from mspa import CORE, mspa
 from wind_chart import bearings, write_report
@@ -966,10 +967,11 @@ def build_measures(obvod, muses_elements, stream_lines, ip, arable, arable_steep
         add_feature(measures, arable_steep, [
             "OP 5",
             "protierózna organizácia ornej pôdy na svahoch > 7° (pásové striedanie plodín, vrstevnicové obrábanie)",
-            covered_by_strips.area() / 1e4, arable_steep.area() / 1e4])
+            covered_by_strips.area() / 1e4 if not covered_by_strips.isEmpty() else 0, arable_steep.area() / 1e4])
 
-    add_measure(measures, "OP 6", "zatrávnenie ornej pôdy na svahoch > 12° (5. číslica BPEJ 6 – 9)",
-                steep_arable_land(arable))
+    if not WITHOUT_VUPOP:
+        add_measure(measures, "OP 6", "zatrávnenie ornej pôdy na svahoch > 12° (5. číslica BPEJ 6 – 9)",
+                    steep_arable_land(arable))
 
     save(measures, "opatrenia")
     print("OP", [(feature["kod"], round(feature["vymera_ha"], 2)) for feature in measures.getFeatures()])
@@ -1028,10 +1030,10 @@ def write_muses_balance(biocentres, biocorridors, ip, measures):
 # ------------------------------------------------------------ pipeline
 def main():
     obvod = next(gpkg_layer("obvod").getFeatures()).geometry()
-    legacy = cfg("vetrolamy")
+    legacy = None if WITHOUT_VUPOP else cfg("vetrolamy")
     if legacy is not None and cfg("muses.vetrolamy") is not None:
         raise ValueError("Configure only one windbreak method: muses.vetrolamy or vetrolamy")
-    wind, rose = windbreaks.resolve(cfg("muses.vetrolamy"), obvod, CRS, RAW)
+    wind, rose = (None, None) if WITHOUT_VUPOP else windbreaks.resolve(cfg("muses.vetrolamy"), obvod, CRS, RAW)
     if rose:
         print("ERA5 wind axis %s, P90 %.2f m/s, R2 %.3f, belt %.2f°" % (
             bearings(rose.direction), rose.p90, rose.concentration, rose.belt))

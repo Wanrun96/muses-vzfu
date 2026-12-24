@@ -18,7 +18,8 @@ def ovr(code, part, fname, title=None, kind="Účelová mapa"):
     layout.queue_sheet_overrides(overrides)
 
 def tab(name):
-    return list(csv.reader(open(os.path.join(ROOT, "tabulky", name), encoding="utf-8-sig"), delimiter=";"))[1:]
+    with open(os.path.join(ROOT, "tabulky", name), encoding="utf-8-sig") as file:
+        return list(csv.reader(file, delimiter=";"))[1:]
 
 def marker_line(color, shape="cross2", interval=4, size=2.2, width=0.4):
     s = QgsLineSymbol.createSimple({"line_color": color, "line_width": str(width), "line_style": "dot"})
@@ -258,7 +259,8 @@ def a10(code="A_UM-10", part=A, fname="A_UM_10_prieskum_ekologickych_a_krajinotv
     s.notes = NOTE("A_UM-10", ["Koeficient ekologickej stability KES = %s (%s ekologická stabilita," % (kes, k[0][2] if k else "–"),
                                "tabulky/KES.csv). Kultúrne prvky (kríže, kaplnky, staré sady, vinice, kamenné",
                                "medze) doplniť terénnym prieskumom."], kes=kes)
-    s.source = SRC("A_UM-10", "ZBGIS © ÚGKK SR (vegetácia, solitéry), LPIS, vlastný návrh MÚSES (VM 2, VM 3).")
+    s.source = SRC("A_UM-10", "ZBGIS © ÚGKK SR (vegetácia, solitéry), vlastný návrh MÚSES." if WITHOUT_VUPOP else
+                   "ZBGIS © ÚGKK SR (vegetácia, solitéry), LPIS, vlastný návrh MÚSES (VM 2, VM 3).")
     s.render("x")
 
 def a11():
@@ -374,7 +376,8 @@ def c5a():
                "SZO-KRAJ – krajinotvorné. Cesty s pozemkom š. 5 – 8 m. Lesné pozemky",
                "v biocentrách a biokoridoroch ostávajú lesom (nie sú súčasťou SZO).",
                spolu, "Kódy menších prvkov len v tabuľke: tabulky/VZFU_bilancia_SZO.csv."], spolu=spolu)
-    s.source = SRC("C_UM-5a", "Vlastný návrh (C_UM-1, C_UM-2a, C_UM-3a, VM 3); OSM, ZBGIS © ÚGKK SR.")
+    s.source = SRC("C_UM-5a", "Vlastný návrh (C_UM-1, C_UM-3a, VM 3), OSM, ZBGIS © ÚGKK SR." if WITHOUT_VUPOP else
+                   "Vlastný návrh (C_UM-1, C_UM-2a, C_UM-3a, VM 3); OSM, ZBGIS © ÚGKK SR.")
     s.render("x")
 
 def vysledna():

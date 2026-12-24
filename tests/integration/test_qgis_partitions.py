@@ -175,6 +175,41 @@ class PartitionTests(unittest.TestCase):
         areas = sorted(g.area() for g in clipped_polygons(layer, boundary))
         self.assertEqual(areas, [10, 60])
 
+    def test_history_nodata_allowed_only_outside_the_project(self):
+        import numpy as np
+        from osgeo import gdal, ogr, osr
+        from raster_io import check_history_grid
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "area.gpkg")
+            crs = osr.SpatialReference()
+            crs.ImportFromEPSG(5514)
+            source = ogr.GetDriverByName("GPKG").CreateDataSource(path)
+            layer = source.CreateLayer("obvod", crs, ogr.wkbPolygon)
+            f = ogr.Feature(layer.GetLayerDefn())
+            f.SetGeometry(ogr.CreateGeometryFromWkt(
+                "POLYGON((2.1 2.1,2.1 4.9,4.9 4.9,4.9 2.1,2.1 2.1))"
+            ))
+            layer.CreateFeature(f)
+            f = layer = source = None
+            grid = gdal.GetDriverByName("MEM").Create("", 6, 6, 1, gdal.GDT_Byte)
+            grid.SetProjection(crs.ExportToWkt())
+            grid.SetGeoTransform((0, 1, 0, 6, 0, -1))
+            band = grid.GetRasterBand(1)
+            band.SetNoDataValue(255)
+            data = np.zeros((6, 6), dtype=np.uint8)
+            data[-1, :] = 255
+            band.WriteArray(data)
+            self.assertEqual(check_history_grid(grid, path), 6)
+            data[2, 2] = 255
+            band.WriteArray(data)
+            with self.assertRaisesRegex(ValueError, "Missing historical"):
+                check_history_grid(grid, path)
+            data[2, 2] = 7
+            band.WriteArray(data)
+            with self.assertRaisesRegex(ValueError, "Unknown historical"):
+                check_history_grid(grid, path)
+
     def test_historical_zero_rows_survive_geotiff_roundtrip(self):
         import numpy as np
         from osgeo import gdal

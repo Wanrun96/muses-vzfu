@@ -10,20 +10,20 @@ import sqlite3
 from terrain_sources import REPO, WORK
 import run_checks as qa
 from hon_summary import check_hony
-from source_catalog import LAYERS, read_collection
+from source_catalog import GROUPS, LAYERS, read_collection
 
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def inputs(site, code, since):
+def inputs(site, code, since, *, required=LAYERS):
     """The ten ArcGIS layers must be verifiable responses for this very boundary."""
     from osgeo import ogr
     root = WORK / site
     raw = root / "data/raw"
     profiles = qa.input_manifest(root)
-    if set(profiles) != {name + ".geojson" for name in LAYERS}:
+    if set(profiles) != {name + ".geojson" for name in required}:
         raise ValueError(f"{site}: incomplete ArcGIS source records")
     ds = ogr.Open(str(root / "data/obvod_z_ku.gpkg"))
     if ds is None or ds.GetLayerCount() != 1:
@@ -32,7 +32,8 @@ def inputs(site, code, since):
     if layer.GetSpatialRef().GetAuthorityCode(None) != "5514" or not layer.GetFeatureCount():
         raise ValueError(f"{site}: empty boundary or wrong CRS")
     x0, x1, y0, y1 = layer.GetExtent()
-    for name, (url, distance) in LAYERS.items():
+    for name in required:
+        url, distance = LAYERS[name]
         key = name + ".geojson"
         meta = profiles[key]
         bounds = [math.floor(x0) - distance, math.floor(y0) - distance,
@@ -67,7 +68,7 @@ def rows(tab, name):
         return list(csv.reader(stream, delimiter=";"))
 
 
-def outputs(root, limit):
+def outputs(root, limit, *, without_vupop=False):
     """Read back current values from disk. Vector and raster areas have different tolerances."""
     tab = root / "tabulky"
     metrics = {}
@@ -88,6 +89,18 @@ def outputs(root, limit):
         metrics["area_ha"] = round(area, 5)
     kes = read_json(tab / "kes.json")
     project = read_json(tab / "project_qa.json")
+    if without_vupop:
+        from partial_catalog import SKIPPED, SUPPORTED, REUSED
+        if (project.get("mode") != "without-vupop" or set(project.get("skipped", {})) != set(SKIPPED)
+                or set(project.get("reused", [])) != set(REUSED)):
+            issues.append("Incorrect partial project declaration")
+        allowed = {p.relative_to(root).as_posix() for name in SUPPORTED for p in qa.output_paths(root / "mapy", name)}
+        if set(project["outputs"]) != allowed | {root.name + ".qgz", "sprava.md"}:
+            issues.append("Unexpected output catalog")
+        if set(read_json(root / "data/source_qa.json")) != set(GROUPS["geology"]):
+            issues.append("Incorrect source list")
+    elif project.get("mode", "full") != "full":
+        issues.append("Partial project is not a full export")
     metrics["manual_review"] = len(project["issues"])
     metrics["unknown_history_ha"] = round(project["unknown_history_ha"], 3)
     if any(qa.digest(root / path) != checksum for path, checksum in project["outputs"].items()):
@@ -97,7 +110,7 @@ def outputs(root, limit):
         if not 0 <= kes[key] <= 5:
             issues.append(key + " outside 0-5")
     vm = rows(tab, "VM1_bilancia_sucasne_vyuzitie.csv")
-    balance = rows(tab, "VZFU_bilancia_druhov.csv")
+    balance = rows(tab, "VZFU_bilancia_druhov_pracovna.csv" if without_vupop else "VZFU_bilancia_druhov.csv")
     metrics["vm1_ha"] = float(vm[-1][2])
     metrics["current_ha"] = float(balance[-1][1])
     metrics["proposed_ha"] = float(balance[-1][3])
@@ -113,13 +126,34 @@ def outputs(root, limit):
         if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             issues.append("GeoPackage failed integrity check")
         stored = dict(db.execute("SELECT table_name, srs_id FROM gpkg_geometry_columns"))
-        for key in (*LAYERS, "obvod", "vm1", "hist_vyuzitie", "ppv", "hony", "szo", "biocentra",
+        required = GROUPS["geology"] if without_vupop else LAYERS
+        for key in (*required, "obvod", "vm1", "hist_vyuzitie", "ppv", "hony", "szo", "biocentra",
                     "biokoridory", "interakcne", "opatrenia", "cesty_navrh"):
             if stored.get(key) != 5514:
                 issues.append(f"{key}: missing layer or wrong CRS")
         fields = check_hony(db.execute("SELECT kod, vymera_ha FROM hony"),
                             ((r[0], float(r[1])) for r in rows(tab, "VZFU_hony.csv")[1:]))
         metrics.update(max_hon_ha=fields.maximum, n_hony=fields.count, n_remnants=fields.remnant_count)
+        if without_vupop:
+            if set(stored).intersection({"bpej_obvod", "nepolnohosp", *GROUPS["vupop"]}):
+                issues.append("Unexpected soil or LPIS layer")
+            if db.execute("SELECT COUNT(*) FROM hony WHERE tpk IS NOT NULL OR vod_eroz IS NOT NULL "
+                          "OR funkcia IS NOT 'neurčená'").fetchone()[0]:
+                issues.append("Unexpected classification in draft fields")
+            if db.execute("SELECT COUNT(*) FROM opatrenia WHERE kod='OP 6'").fetchone()[0] or db.execute(
+                    "SELECT COUNT(*) FROM interakcne WHERE stav='navrhovaný vetrolam'").fetchone()[0]:
+                issues.append("Unexpected OP 6 or windbreak proposal")
+            if any(row[2] or row[3] or row[4] != "neurčená" for row in rows(tab, "VZFU_hony.csv")[1:]):
+                issues.append("Unexpected classification in draft table")
+            metrics["szo_ha"] = db.execute("SELECT COALESCE(SUM(vymera_bil_ha),0) FROM szo").fetchone()[0]
+            if abs(metrics["szo_ha"] - float(rows(tab, "VZFU_bilancia_SZO.csv")[-1][5])) > 0.00501:
+                issues.append("SZO areas differ between saved layer and CSV")
+            access = read_json(tab / "network_qa.json")["access"]
+            if len(access) != fields.count + fields.remnant_count:
+                issues.append("Missing road access checks")
+            metrics["access_review"] = sum(1 for entry in access if entry["code"].startswith("Hon ")
+                                           and entry["contact_m"] < 150)
+            metrics["vm1_other_pct"] = round(100 * float(vm[-2][2]) / metrics["vm1_ha"], 2)
         if metrics["max_hon_ha"] > limit:
             issues.append(f"hon > {limit} ha")
         metrics["biocentres"] = db.execute("SELECT COUNT(*) FROM biocentra").fetchone()[0]

@@ -22,6 +22,35 @@ def response(features, more=False):
 
 
 class TerrainTests(unittest.TestCase):
+    def test_partial_acquisition_never_starts_soil_or_full_batch(self):
+        import terrain_partial as partial
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            campaign = root / "_tests" / "campaign.json"
+            with patch.object(partial, "CAMPAIGN", campaign), patch.object(partial, "WORK", root), \
+                    patch.object(partial.subprocess, "run") as run:
+                self.assertEqual(partial.acquire(["t_example"]), 0)
+                self.assertEqual(json.loads(campaign.read_text())["sites"], ["t_example"])
+                calls = [(Path(c.args[0][1]).name, *c.args[0][2:]) for c in run.call_args_list]
+                self.assertEqual([cmd for cmd in calls if cmd[0] == "terrain_sources.py"],
+                                 [("terrain_sources.py", "geology", "--once")])
+                self.assertFalse(any("vupop" in cmd or cmd[0] == "terrain_batch.py" for cmd in calls))
+
+    def test_partial_catalog_is_separate_from_full_run(self):
+        from partial_catalog import MUSES_KEYS, VZFU_KEYS, REUSED, NEW, SKIPPED, SUPPORTED
+        from terrain_preview import NAMES
+        import run_checks as qa
+
+        self.assertEqual(REUSED, NAMES)
+        self.assertEqual((len(NEW), len(SUPPORTED), len(SKIPPED)), (25, 29, 10))
+        self.assertEqual(len(MUSES_KEYS + VZFU_KEYS), len(NEW))
+        self.assertEqual(set(SUPPORTED) | set(SKIPPED), set(qa.CATALOG))
+        self.assertTrue(set(REUSED).isdisjoint(NEW))
+        self.assertFalse(any("BPEJ" in name or "erozia" in name for name in SUPPORTED))
+        self.assertFalse(set(MUSES_KEYS) & {"4a", "4b", "4c"})
+        self.assertFalse(set(VZFU_KEYS) & {"A2", "A5a", "A5b", "A8a", "A8b", "C2a", "VYS"})
+
     def test_no_hony_or_only_remnants(self):
         empty = summarize_hony([])
         self.assertEqual((empty.count, empty.maximum, empty.remnant_note()), (0, 0, ""))
