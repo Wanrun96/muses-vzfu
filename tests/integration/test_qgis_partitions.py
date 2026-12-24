@@ -39,6 +39,22 @@ class PartitionTests(unittest.TestCase):
         partial = dict(type="relation", members=members[:2])
         self.assertTrue(osm_area(partial, tr).isEmpty())
 
+    def test_szo_counts_overlapping_features_only_once_in_priority_order(self):
+        from qgis.core import QgsGeometry, QgsRectangle
+        from szo_balance import Coverage
+
+        def rectangle(left, right):
+            return QgsGeometry.fromRect(QgsRectangle(left, 0, right, 10))
+
+        coverage = Coverage()
+        self.assertTrue(coverage.union().isEmpty())
+        first = QgsGeometry.collectGeometry([rectangle(0, 5), rectangle(8, 10)])
+        self.assertEqual(coverage.claim(first), 70)
+        self.assertEqual(coverage.claim(rectangle(2, 9)), 30)
+        self.assertEqual(coverage.claim(rectangle(4, 8)), 0)
+        self.assertEqual(coverage.claim(rectangle(10, 11)), 10)
+        self.assertEqual(coverage.union().area(), 110)
+
     def test_empty_masks_do_not_erase_polygons_or_road_lines(self):
         from build_helpers import difference_or_self, intersection_area
         from build_helpers import union_geometries

@@ -30,6 +30,7 @@ from common import GPKG, RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, sav
 from raster_io import clip_to_boundary
 from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 from build_helpers import difference_or_self, intersection_area
+from szo_balance import Coverage
 from site_cfg import WITHOUT_VUPOP
 import windbreaks
 
@@ -1057,19 +1058,15 @@ def balance_szo_without_overlaps(szo):
 
     Returns the union of all elements.
     """
-    taken = QgsGeometry()
+    coverage = Coverage()
     if not szo.startEditing():
         raise RuntimeError("Cannot edit SZO balance")
     for group in SZO_PRIORITY:
         for f in sorted([f for f in szo.getFeatures() if f["skupina"] == group], key=lambda f: f["kod"]):
-            geometry = f.geometry().makeValid()
-            exclusive = geometry if taken.isEmpty() else geometry.difference(taken)
-            f["vymera_bil_ha"] = exclusive.area() / 1e4 if not exclusive.isEmpty() else 0.0
-            if exclusive.lastError() or not szo.updateFeature(f):
-                raise RuntimeError(f"SZO {f.id()}: cannot write exclusive area {exclusive.lastError()}")
-            taken = geometry if taken.isEmpty() else taken.combine(geometry)
-            if taken.lastError():
-                raise RuntimeError(taken.lastError())
+            f["vymera_bil_ha"] = coverage.claim(f.geometry()) / 1e4
+            if not szo.updateFeature(f):
+                raise RuntimeError(f"SZO {f.id()}: cannot write exclusive area")
+    taken = coverage.union()
     if not szo.commitChanges():
         raise RuntimeError(str(szo.commitErrors()))
     total = sum(f["vymera_bil_ha"] for f in szo.getFeatures()) * 1e4
