@@ -81,12 +81,20 @@ class LegendComponent:
                 node.setName(wrapped)
             if isinstance(layer, QgsRasterLayer):
                 self._filter_raster_nodes(legend, node)
-            elif len(legend.model().layerLegendNodes(node)) > 20:
+                continue
+            entries = legend.model().layerLegendNodes(node)
+            if len(entries) > 20:
                 # Large geological legends can fill a whole column on their own.
                 # Use the same split policy for measurement and actual rendering.
                 node.setLegendSplitBehavior(
                     QgsLayerTreeLayer.AllowSplittingLegendNodesOverMultipleColumns
                 )
+            elif len(entries) == 1 and layer.name() != wrapped:
+                # A single-symbol legend displays the embedded symbol label
+                # even if the layer tree title has already been wrapped.
+                if entries[0].data(Qt.ItemDataRole.DisplayRole) == layer.name():
+                    QgsMapLayerLegendUtils.setLegendNodeUserLabel(node, 0, wrapped)
+                    legend.model().refreshLayerLegend(node)
         return root
 
     @staticmethod

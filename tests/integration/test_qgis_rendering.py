@@ -105,6 +105,33 @@ class SheetRenderingTests(unittest.TestCase):
             self.assertEqual(report["checks"][name], "passed", name)
         self.assertTrue(all(QgsProject.instance().mapLayer(i) is None for i in owned))
 
+    def test_single_symbol_displays_the_wrapped_corridor_list(self):
+        from layout_engine.components.legend import LegendComponent
+        from layout_engine.models import TypographyConfig
+        from layout_engine.text import wrap_legend_label
+        from qgis.core import (
+            QgsLayoutItemMap,
+            QgsPrintLayout,
+            QgsProject,
+            QgsVectorLayer,
+        )
+        from qgis.PyQt.QtCore import Qt
+
+        title = "Biokoridory " + ", ".join(f"MBk {i}" for i in range(1, 21))
+        layer = QgsVectorLayer("Polygon?crs=EPSG:5514", title, "memory")
+        layout = QgsPrintLayout(QgsProject.instance())
+        layout.initializeDefaults()
+        frame = QgsLayoutItemMap(layout)
+        layout.addLayoutItem(frame)
+        component = LegendComponent(TypographyConfig())
+        legend, root = component.create(layout, frame, [layer], 8)
+        node, = legend.model().layerLegendNodes(root.findLayer(layer.id()))
+        displayed = node.data(Qt.ItemDataRole.DisplayRole)
+        self.assertEqual(displayed, wrap_legend_label(title))
+        self.assertEqual(displayed.replace("~", " "), title)
+        self.assertEqual(layer.name(), title)
+        del legend, frame, layout
+
     def test_long_geological_legend_shares_columns_without_losing_classes(self):
         from layout_engine.components.legend import LegendComponent
         from layout_engine.models import TypographyConfig
