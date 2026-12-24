@@ -39,6 +39,20 @@ class PartitionTests(unittest.TestCase):
         partial = dict(type="relation", members=members[:2])
         self.assertTrue(osm_area(partial, tr).isEmpty())
 
+    def test_long_stream_list_round_trips_without_truncation(self):
+        from build_helpers import add_feature, memory_layer
+        from build_vzfu import join_names, text_field
+        from qgis.core import QgsGeometry, QgsRectangle
+
+        names = [f"Ždiarsky potok {i}" for i in range(25)]
+        label = join_names(names)
+        self.assertGreater(len(label), 255)
+        layer = memory_layer("MultiPolygon", "kanaly", [
+            ("nazov", text_field("rieka", label))])
+        box = QgsGeometry.fromRect(QgsRectangle(0, 0, 10, 10))
+        add_feature(layer, box, [label])
+        self.assertEqual(next(layer.getFeatures())["nazov"], label)
+
     def test_szo_counts_overlapping_features_only_once_in_priority_order(self):
         from qgis.core import QgsGeometry, QgsRectangle
         from szo_balance import Coverage

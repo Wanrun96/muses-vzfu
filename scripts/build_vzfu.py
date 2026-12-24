@@ -283,6 +283,12 @@ def join_names(names):
     return ", ".join(names[:-1]) + " a " + names[-1]
 
 
+def text_field(*labels):
+    """Keep long lists of stream names. Qt measures field length in UTF-16 units."""
+    width = max([255] + [len(label.encode("utf-16-le")) // 2 for label in labels])
+    return f"string({width})"
+
+
 def build_water_layers(obvod):
     """Layer kanaly; returns the water geometries used by later stages.
 
@@ -291,7 +297,8 @@ def build_water_layers(obvod):
     official classification – the names are provisional until set in the site file.
     """
     osm_water = gpkg_layer("osm_water_l")
-    nearby = [f for f in osm_water.getFeatures() if f.geometry().intersects(obvod.buffer(20, 2))]
+    vicinity = obvod.buffer(20, 2)
+    nearby = [f for f in osm_water.getFeatures() if f.geometry().intersects(vicinity)]
     main_names = vzfu_setting("vvt_toky") or sorted(set(
         f["name"] for f in nearby if f["name"] and f["type"] == "river"))
     small_names = vzfu_setting("drobne_toky") or sorted(set(
@@ -315,8 +322,9 @@ def build_water_layers(obvod):
                                       if not small_lines.isEmpty() and p.distance(small_lines) < 10])
     remaining_water = other_water.difference(small_streams) if not small_streams.isEmpty() else other_water
 
-    canals = memory_layer("MultiPolygon", "kanaly", [("nazov", "string"), ("typ", "string"), ("spravca", "string"),
-                                                     ("vymera_ha", "double")])
+    canals = memory_layer("MultiPolygon", "kanaly", [
+        ("nazov", text_field(main_label, small_label)), ("typ", "string"),
+        ("spravca", "string"), ("vymera_ha", "double")])
     if not main_stream.isEmpty():
         geometry = main_stream.intersection(obvod)
         add_feature(canals, geometry, [main_label, "vodohospodársky významný tok",
@@ -401,7 +409,6 @@ def buffer_or_empty(geometry, distance, segments):
 
 def build_protection_zones(obvod, road_classes, water):
     """Layers ochranne_pasma and el_vedenie_obvod."""
-    zones_layer = memory_layer("MultiPolygon", "ochranne_pasma", [("kat", "string"), ("vymera_ha", "double")])
     vn_lines = zbgis_union("el_vedenie").intersection(obvod.buffer(50, 2))
     # Buffer the many disconnected ZBGIS fragments individually before dissolving them.
     def power_buffer(distance):
@@ -438,6 +445,8 @@ def build_protection_zones(obvod, road_classes, water):
         ("pobrežné pozemky vodohospodársky významného toku %s (10 m)" % water.main_stream_name, main_riparian),
         ("pobrežné pozemky drobných vodných tokov (5 m)", small_riparian),
     ]
+    zones_layer = memory_layer("MultiPolygon", "ochranne_pasma", [
+        ("kat", text_field(*(category for category, _ in zones))), ("vymera_ha", "double")])
     for category, geometry in zones:
         if geometry.isEmpty():
             continue
@@ -999,7 +1008,8 @@ def exclude_forest_land(geometry, forest_land):
 
 def collect_szo_elements(obvod, network, road_classes, water):
     """Memory layer szo with all elements, before the balance."""
-    szo = memory_layer("MultiPolygon", "szo", [("kod", "string"), ("skupina", "string"), ("nazov", "string"),
+    stream_label = "vodný tok %s (SVP, š. p.)" % water.main_stream_name
+    szo = memory_layer("MultiPolygon", "szo", [("kod", "string"), ("skupina", "string"), ("nazov", text_field(stream_label)),
                                                ("dlzka_m", "double"), ("vymera_ha", "double"), ("vymera_bil_ha", "double")])
     counters = {}
     for f in network.layer.getFeatures():
@@ -1048,7 +1058,7 @@ def collect_szo_elements(obvod, network, road_classes, water):
             add_szo_feature(szo, counters, "verejné", "VZ", name, geometry.buffer(half_width, 2).intersection(obvod),
                             geometry.intersection(obvod).length())
     if not water.main_stream.isEmpty():
-        add_szo_feature(szo, counters, "verejné", "VZ", "vodný tok %s (SVP, š. p.)" % water.main_stream_name,
+        add_szo_feature(szo, counters, "verejné", "VZ", stream_label,
                         water.main_stream.intersection(obvod))
     return szo
 
