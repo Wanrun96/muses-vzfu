@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
 # KES podľa Reháčkovej a Pauditšovej (2007): súčasný stav z VM 1, návrh z vrstiev MÚSES, raster 2 m.
-import csv, json, collections
+import csv, json
 import numpy as np
 from osgeo import gdal, ogr, osr
 from common import *
@@ -96,7 +96,9 @@ kn = (Snew * OB).sum() * A / p
 chg = kes_grid.changes(tag, identifiers, VM, OB, Scur, Snew, A)
 def scale(k):
     return ("veľmi nízka" if k < 1.5 else "nízka" if k < 2.5 else "stredná" if k < 3.5 else "vysoká" if k < 4.5 else "veľmi vysoká")
-NAMES = {int(r[0]): r[1] for r in csv.reader(open(os.path.join(ROOT, "data", "vm1_classes.csv"), encoding="utf8"))}; NAMES.setdefault(14, "Cintorín")
+with open(os.path.join(ROOT, "data", "vm1_classes.csv"), encoding="utf8") as file:
+    NAMES = {int(r[0]): r[1] for r in csv.reader(file)}
+NAMES.setdefault(14, "Cintorín")
 with open(os.path.join(ROOT, "tabulky", "KES.csv"), "w", newline="", encoding="utf-8-sig") as fh:
     w = csv.writer(fh, delimiter=";")
     w.writerow(["kód VM 1", "kategória SKŠ", "výmera (ha)", "stupeň ES (S)", "S × p"])
@@ -111,7 +113,8 @@ with open(os.path.join(ROOT, "tabulky", "KES.csv"), "w", newline="", encoding="u
     w.writerow(["navrhovaný", round(kn, 2), scale(kn), "po realizácii MÚSES; OP 5 (celý blok) sa nezapočítava, len pásy IP"])
     if cfg("kes.ruses"):
         w.writerow(["KES obce v %s" % cfg("ruses.skratka", "RÚSES"), cfg("kes.ruses.hodnota"), "", cfg("kes.ruses.poznamka", "iná metodika – len pre porovnanie")])
-json.dump(dict(p=p, kc=kc, kn=kn, cur=cur, chg=chg, S=S), open(os.path.join(ROOT, "tabulky", "kes.json"), "w"), indent=1)
+with open(os.path.join(ROOT, "tabulky", "kes.json"), "w", encoding="utf8") as file:
+    json.dump(dict(p=p, kc=kc, kn=kn, cur=cur, chg=chg, S=S), file, indent=1)
 print("p", round(p, 2), "KES now", round(kc, 3), scale(kc), "-> new", round(kn, 3), scale(kn))
 for k, v in chg.items(): print(" ", k, {a: round(b, 2) for a, b in v.items()})
 print("conifer ha", round(ih_ha, 2)); print("check sum S*p manual:", round((sum(S[k] * cur[k] for k in S) + 3 * ih_ha) / (sum(cur.values()) + ih_ha), 3))

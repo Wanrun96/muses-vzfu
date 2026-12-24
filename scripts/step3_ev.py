@@ -5,9 +5,11 @@ import csv, json, collections
 from common import *
 
 obv = next(gpkg_layer("obvod").getFeatures()).geometry()
-NAMES = {int(r[0]): r[1] for r in csv.reader(open(os.path.join(ROOT, "data", "vm1_classes.csv"), encoding="utf8"))}
+with open(os.path.join(ROOT, "data", "vm1_classes.csv"), encoding="utf8") as file:
+    NAMES = {int(r[0]): r[1] for r in csv.reader(file)}
 NAMES.update({4: "Sídelná a úžitková zeleň", 13: "Skládka, devastovaná plocha", 14: "Cintorín"})
-PPVN = {k: v[0] for k, v in json.load(open(os.path.join(ROOT, "data", "ppv_classes.json"), encoding="utf8")).items()}
+with open(os.path.join(ROOT, "data", "ppv_classes.json"), encoding="utf8") as file:
+    PPVN = {k: v[0] for k, v in json.load(file).items()}
 _rules = ppv_rules()
 DREV = {r["kod"]: r.get("dreviny", "pôvodné dreviny podľa PPV") for r in _rules}
 PPV_NIVA = next((r["kod"] for r in _rules if r["pravidlo"] == "niva"), _rules[0]["kod"])      # trees along streams
@@ -38,6 +40,7 @@ def comp(g, items):
         if gg.intersects(g): c[k] += gg.intersection(g).area() / 1e4
     return c
 res = {}
+arable = QgsGeometry.unaryUnion([gg for k, gg in vm1 if k == 1])
 for kod, nm, st, dl, sir, popis, g in els:
     g = g.intersection(obv)
     vm = comp(g, vm1)
@@ -48,10 +51,12 @@ for kod, nm, st, dl, sir, popis, g in els:
     pv = comp(g, ppv)
     gl = collections.Counter()
     for t, p, gg in geo:
-        if gg.intersects(g): gl[(t, p.split(":")[0])] += gg.intersection(g).area() / 1e4
+        if gg.intersects(g):
+            desc = p.split(":", 1)[0] if isinstance(p, str) and p.strip() else "bez popisu"
+            gl[(t, desc)] += gg.intersection(g).area() / 1e4
     nb = [k2 for k2, _, _, _, _, _, g2 in els if k2 != kod and g2.distance(g) < 60]
     c = g.pointOnSurface().asPoint()
-    ar_adj = g.buffer(15, 2).difference(g).intersection(QgsGeometry.unaryUnion([gg for k, gg in vm1 if k == 1])).area() / 1e4
+    ar_adj = 0 if arable.isEmpty() else g.buffer(15, 2).difference(g).intersection(arable).area() / 1e4
     res[kod] = dict(nazov=nm, stav=st, dlzka=dl, sirka=sir, popis=popis, area=g.area() / 1e4, Y=-c.x(), X=-c.y(),
                     vm={NAMES.get(k, str(k)): round(v, 2) for k, v in vm.most_common()},
                     bpej={"%s|%s" % k: round(v, 2) for k, v in b.most_common()}, tpk={k: round(v, 2) for k, v in tp.most_common()},
@@ -62,7 +67,8 @@ for kod, nm, st, dl, sir, popis, g in els:
 if WITHOUT_VUPOP:
     for record in res.values():
         record.update(bpej=None, tpk=None, mode="without-vupop")
-json.dump(res, open(os.path.join(ROOT, "tabulky", "ev.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
+with open(os.path.join(ROOT, "tabulky", "ev.json"), "w", encoding="utf8") as file:
+    json.dump(res, file, ensure_ascii=False, indent=1)
 
 # ---------------------------------------------------------------- evidenčné listy el.txt
 f = lambda x, n=2: f"{x:,.{n}f}".replace(",", " ").replace(".", ",")
@@ -137,6 +143,7 @@ for kod, e in res.items():
             "GM SR 1 : 50 000 (ŠGÚDŠ)%s, OSM / ZM SR (názvy)|" %
             (", " + cfg("ruses.nazov") if cfg("ruses.nazov") else ""),
             "|Dátum spracovania|%s, %s|" % (cfg("datum_text", ""), cfg("evidencne_listy.autor", cfg("autor", ""))), "SRC|Zdroj: vlastné spracovanie (%s)" % cfg("rok", "")]
-open(os.path.join(ROOT, "tabulky", "el.txt"), "w", encoding="utf-8").write("\n".join(out) + "\n")
+with open(os.path.join(ROOT, "tabulky", "el.txt"), "w", encoding="utf-8") as file:
+    file.write("\n".join(out) + "\n")
 print(len(res), "listov;", len(out), "riadkov")
 for k, e in res.items(): print(k, e["nazov"], round(e["area"], 2), e["vazby"], "navrhovaná cesta", e["r6_m"])

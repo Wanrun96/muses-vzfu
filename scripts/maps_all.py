@@ -392,7 +392,8 @@ def bum5():
 
 # ------------------------------------------------------------------ B_UM-6
 def bum6():
-    PPV = json.load(open(os.path.join(ROOT, "data", "ppv_classes.json"), encoding="utf8"))
+    with open(os.path.join(ROOT, "data", "ppv_classes.json"), encoding="utf8") as file:
+        PPV = json.load(file)
     s = Sheet("B_UM-6", "Potenciálna prirodzená vegetácia")
     add_obvod(s); water(s, False)
     p = vlayer("ppv", "Jednotky potenciálnej prirodzenej vegetácie (Michalko et al. 1986)")

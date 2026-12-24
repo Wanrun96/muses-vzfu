@@ -119,6 +119,31 @@ def result(site, stage):
     return read_json(path) if path.is_file() else {}
 
 
+def verify_inputs(root, since):
+    """Recheck the 34 base inputs and seven geological files in the exported site."""
+    bundle = read_json(root / "sources.json")
+    if bundle["mode"] != MODE or set(bundle["skipped"]) != set(GROUPS["vupop"]):
+        raise ValueError("Wrong set of excluded data sources")
+    profiles = bundle["sources"]
+    original = read_json(WORK / "_tests" / root.name / "preliminary_sources.json")
+    geology = {name + ".geojson" for name in GROUPS["geology"]}
+    if len(original) != 34 or set(profiles) != set(original) | geology or set(original) & geology:
+        raise ValueError("Wrong set of inputs")
+    counts = read_json(root / "data/source_qa.json")
+    raw = root / "data/raw"
+    for name, row in profiles.items():
+        if name in geology:
+            written = row["downloaded_utc"]
+            if counts[Path(name).stem] != row["features"] or row != read_json(raw / (name + ".source.json")):
+                raise ValueError("Inconsistent geology source: " + name)
+        else:
+            written = row["written_utc"]
+            if row["sha256"] != original[name]["sha256"]:
+                raise ValueError("Different campaign source: " + name)
+        if datetime.fromisoformat(written).timestamp() < since or qa.digest(raw / name) != row["sha256"]:
+            raise ValueError("Stale or changed source: " + name)
+
+
 def run_site(site, stage):
     root = BASE / site
     root.mkdir(exist_ok=True)

@@ -7,10 +7,9 @@ from datetime import datetime
 import math
 import time
 
-from terrain_partial import BASE, CAMPAIGN, STAGES, MODE, metadata, read_json, result, sites
+from terrain_partial import BASE, CAMPAIGN, STAGES, MODE, metadata, read_json, result, sites, verify_inputs
 from terrain_audit import outputs
 from terrain_exports import page, project_layers
-from terrain_sources import GROUPS
 from partial_catalog import REUSED, SUPPORTED, SKIPPED
 import run_checks as qa
 
@@ -42,10 +41,7 @@ def inspect(site, meta, stages, since):
                     or datetime.fromisoformat(step["started"]).timestamp() < until):
                 raise ValueError(f"{key}: stale or inconsistent stage")
             until = datetime.fromisoformat(step["finished"]).timestamp()
-        sources = read_json(root / "sources.json")
-        if (sources["mode"] != MODE or len(sources["sources"]) != 41
-                or set(sources["skipped"]) != set(GROUPS["vupop"])):
-            raise ValueError("Wrong set of inputs")
+        verify_inputs(root, since)
         project = read_json(root / "tabulky/project_qa.json")
         if project_layers(root, root / (site + ".qgz"), start) != project["layers"]:
             issues.append("Project layer count mismatch")
@@ -103,6 +99,53 @@ def collect(order, config, since, recheck=False):
     return rows, pages
 
 
+def number(value, digits=2):
+    return f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
+
+
+def history_ratio(row):
+    return 100 * row["unknown_history_ha"] / row["area_ha"]
+
+
+def review_notes(ok):
+    largest = max(ok, key=lambda row: row["max_hon_ha"])
+    limits = sorted({row["limit"] for row in ok})
+    limit = f"лимита {number(limits[0])} га" if len(limits) == 1 else "заданного предела площади поля"
+    excess = sum(row["max_hon_ha"] > row["limit"] for row in ok)
+    checks = max(row[layer + "_" + metric + "_m2"] for layer in ("ppv", "history")
+                 for metric in ("missing", "overlap", "outside") for row in ok)
+    lines = ["## Проверенные результаты", "",
+             f"- Суммарная площадь — {number(sum(r['area_ha'] for r in ok))} га.",
+             f"- Проверено пар PDF и PNG — {number(sum(r['n_pdf'] for r in ok), 0)}. "
+             f"Листов с замечаниями к масштабу или расположению элементов — {sum(r['warnings'] for r in ok)}.",
+             f"- Наибольшая площадь пропуска, перекрытия или выхода за границу на одном слое PPV "
+             f"или исторического землепользования — {number(checks, 5)} м². Допуск для каждого показателя — 1 м².",
+             f"- Проверено полей — {number(sum(r['n_hony'] for r in ok), 0)}. "
+             f"Остаточных участков — {sum(r['n_remnants'] for r in ok)}. "
+             f"Территорий с превышением {limit} — {excess}."]
+    if largest["max_hon_ha"]:
+        lines.append(f"- Наибольшее поле занимает {number(largest['max_hon_ha'], 5)} га "
+                     f"в [кадастре {largest['ku']}]({largest['site']}/tabulky/VZFU_hony.csv). "
+                     f"Предел для этой территории — {number(largest['limit'])} га.")
+    lines.extend(["", "## Что нужно проверить на местности и по исходным материалам", "",
+                  f"- Контакт с подключённой сетью дорог короче 150 м у {sum(r['access_review'] for r in ok)} "
+                  "полей. Коды полей и длина контакта приведены в отчётах. Наличие проезда требует проверки.",
+                  "- В столбце «Прочее» указана доля категории Ostatné plochy на карте современного "
+                  "землепользования. Без LPIS особенно важно уточнить, как используются эти земли."])
+    empty = [r for r in ok if not r["biocentres"]]
+    if empty:
+        lines.append("- Биоцентры не выделены в следующих кадастрах — " +
+                     ", ".join(f"[{r['ku']}]({r['site']}/mapy/VM_3_navrh_MUSES.pdf)" for r in empty) +
+                     ". Сверьте результат с районным RÚSES и материалами ŠOP SR.")
+    unclear = sorted((r for r in ok if history_ratio(r) > 90), key=history_ratio, reverse=True)
+    if unclear:
+        lines.append(f"- Территорий, где на исторической карте не удалось распознать более 90 % "
+                     f"площади, — {len(unclear)}. " +
+                     ", ".join(f"[{r['ku']}]({r['site']}/mapy/B_UM_7_historicke_vyuzitie.pdf) "
+                               f"({number(history_ratio(r), 1)} %)" for r in unclear) + ".")
+    return lines + [""]
+
+
 def write_report(rows, pages):
     save_csv(BASE / "stats.csv", rows, [key for key in rows[0] if key not in COUNTS] + COUNTS)
     save_csv(BASE / "exports.csv", pages, ["site", "sheet", "origin", "paper", "orientation", "scale",
@@ -125,28 +168,30 @@ def write_report(rows, pages):
              "Проверка включает повторное открытие QGIS-проекта, чтение PDF и PNG, проверку масштаба, границ и площадей. "
              "Проект переносится вместе со своей папкой. В отчётах на словацком языке перечислены вопросы для полевой проверки.", ""]
     if ok:
-        lines.extend(["## Проверенные результаты", "",
-                      f"- Площадь проверенных территорий — {sum(r['area_ha'] for r in ok):,.2f} га.",
-                      f"- Проверено листов PDF с PNG — {sum(r['n_pdf'] for r in ok)}.",
-                      f"- Проверено полей — {sum(r['n_hony'] for r in ok)}. Доступ нужно уточнить у "
-                      f"{sum(r['access_review'] for r in ok)} полей.",
-                      f"- На {sum(r['biocentres']==0 for r in ok)} территориях алгоритм не выделил биоцентров. "
-                      "Результат требует сверки с районным RÚSES и материалами ŠOP SR.",
-                      f"- Предупреждений о вёрстке на листах — {sum(r['warnings'] for r in ok)}.", ""])
-    lines += ["## Территории", "", "| № | Территория | Результат | Листы | Файлы |",
-              "|---:|---|---|---:|---|"]
+        lines.extend(review_notes(ok))
+    lines += ["## Территории", "",
+              "Ссылки под процентами ведут на карты. PPV показывает потенциальную естественную растительность.", "",
+              "| № | Территория | Результат | Листы | Площадь, га | Прочее | Не распознано на старой карте | Файлы |",
+              "|---:|---|---|---:|---:|---:|---:|---|"]
     labels = {"pending": "В очереди", "base": "Землепользование", "design": "Расчёт", "maps": "Экспорт",
               "failed": "Требует проверки", "verified_partial": "Проверено без VÚPOP"}
     for i, row in enumerate(rows, 1):
         site = row["site"]
         links = ""
+        area = other = history = "—"
+        if row["status"] == "verified_partial":
+            area = number(row["area_ha"])
+            other = f"[{number(row['vm1_other_pct'])} %]({site}/mapy/VM_1_sucasne_vyuzitie_SKS.pdf)"
+            history = f"[{number(history_ratio(row))} %]({site}/mapy/B_UM_7_historicke_vyuzitie.pdf)"
         if row["maps"] == "passed":
             links = (f"[QGIS]({site}/{site}.qgz) · [Отчёт]({site}/sprava.md) · "
+                     f"[PPV]({site}/mapy/B_UM_6_PPV.pdf) · [Поля]({site}/tabulky/VZFU_hony.csv) · "
                      f"[Карты]({site}/mapy/) · [Таблицы]({site}/tabulky/)")
         elif row["status"] == "failed":
             bad = next(s for s in STAGES if row[s] == "failed")
             links = f"[Журнал]({site}/{bad}.log)"
-        lines.append(f"| {i} | {row['ku']} | {labels[row['status']]} | {row['n_pdf']}/29 | {links} |")
+        lines.append(f"| {i} | {row['ku']} | {labels[row['status']]} | {row['n_pdf']}/29 | "
+                     f"{area} | {other} | {history} | {links} |")
     lines += ["", "## Исключённые листы", "", *[f"- {name} · {why}" for name, why in SKIPPED.items()]]
     temp = BASE / "report.tmp"
     temp.write_text("\n".join(lines) + "\n", encoding="utf-8")

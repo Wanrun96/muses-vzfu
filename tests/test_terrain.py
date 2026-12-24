@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Network-independent checks for fresh ArcGIS acquisition and campaign progress."""
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -22,6 +23,36 @@ def response(features, more=False):
 
 
 class TerrainTests(unittest.TestCase):
+    def test_partial_sources_are_verified_again_on_readback(self):
+        import terrain_partial as partial
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(partial, "WORK", Path(tmp)):
+            root = Path(tmp) / "bez_vupop" / "t_example"
+            original = Path(tmp) / "_tests" / root.name / "preliminary_sources.json"
+            raw = root / "data/raw"
+            original.parent.mkdir(parents=True)
+            raw.mkdir(parents=True)
+            stamp = "2026-01-01T00:00:00+00:00"
+            digest = hashlib.sha256(b"data").hexdigest()
+            profiles = {str(i): dict(sha256=digest, written_utc=stamp) for i in range(34)}
+            original.write_text(json.dumps(profiles))
+            counts = {name: 0 for name in GROUPS["geology"]}
+            (root / "data/source_qa.json").write_text(json.dumps(counts))
+            for name in counts:
+                row = dict(features=0, sha256=digest, downloaded_utc=stamp)
+                profiles[name + ".geojson"] = row
+                (raw / (name + ".geojson.source.json")).write_text(json.dumps(row))
+            for name in profiles:
+                (raw / name).write_bytes(b"data")
+            bundle = dict(mode=partial.MODE, skipped=GROUPS["vupop"], sources=profiles)
+            (root / "sources.json").write_text(json.dumps(bundle))
+            partial.verify_inputs(root, 0)
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                partial.verify_inputs(root, 2_000_000_000)
+            (raw / "1").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                partial.verify_inputs(root, 0)
+
     def test_partial_acquisition_never_starts_soil_or_full_batch(self):
         import terrain_partial as partial
 
