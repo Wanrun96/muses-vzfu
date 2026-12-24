@@ -105,6 +105,39 @@ class SheetRenderingTests(unittest.TestCase):
             self.assertEqual(report["checks"][name], "passed", name)
         self.assertTrue(all(QgsProject.instance().mapLayer(i) is None for i in owned))
 
+    def test_long_geological_legend_shares_columns_without_losing_classes(self):
+        from layout_engine.components.legend import LegendComponent
+        from layout_engine.models import TypographyConfig
+        from qgis.core import (
+            QgsCategorizedSymbolRenderer,
+            QgsFillSymbol,
+            QgsLayoutItemMap,
+            QgsPrintLayout,
+            QgsProject,
+            QgsRenderContext,
+            QgsRendererCategory,
+            QgsVectorLayer,
+        )
+
+        layer = QgsVectorLayer("Polygon?crs=EPSG:5514&field=id:integer",
+                               "Geologické jednotky", "memory")
+        categories = [
+            QgsRendererCategory(i, QgsFillSymbol.createSimple({}), f"Jednotka {i}")
+            for i in range(41)
+        ]
+        layer.setRenderer(QgsCategorizedSymbolRenderer("id", categories))
+        layout = QgsPrintLayout(QgsProject.instance())
+        layout.initializeDefaults()
+        frame = QgsLayoutItemMap(layout)
+        layout.addLayoutItem(frame)
+        component = LegendComponent(TypographyConfig())
+        legend, root = component.create(layout, frame, [layer], 7)
+        sizes = component.measure(legend, QgsRenderContext(), 2, 0, 0)
+        self.assertLess(sizes[2][1], sizes[1][1] * 0.75)
+        nodes = legend.model().layerLegendNodes(root.findLayer(layer.id()))
+        self.assertEqual(len(nodes), len(categories))
+        del legend, frame, layout
+
     def test_legend_is_drawn_above_panel_boxes(self):
         from qgis.core import QgsLayoutItemLegend, QgsLayoutItemShape
 

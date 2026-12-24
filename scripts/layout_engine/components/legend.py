@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 from qgis.core import (
     Qgis,
     QgsLayerTree,
+    QgsLayerTreeLayer,
     QgsLayoutItemLegend,
     QgsLayoutItemPicture,
     QgsLayoutPoint,
@@ -80,6 +81,12 @@ class LegendComponent:
                 node.setName(wrapped)
             if isinstance(layer, QgsRasterLayer):
                 self._filter_raster_nodes(legend, node)
+            elif len(legend.model().layerLegendNodes(node)) > 20:
+                # Large geological legends can fill a whole column on their own.
+                # Use the same split policy for measurement and actual rendering.
+                node.setLegendSplitBehavior(
+                    QgsLayerTreeLayer.AllowSplittingLegendNodesOverMultipleColumns
+                )
         return root
 
     @staticmethod
