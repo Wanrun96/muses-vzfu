@@ -3,6 +3,7 @@
 import csv
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -10,6 +11,7 @@ import sys
 from common import CRS, GPKG, KU, RAST, ROOT, SITE, TAB, cfg, gpkg_layer
 from site_cfg import WITHOUT_VUPOP
 from build_helpers import source_coverage
+from cadastral import source_notes
 from review_store import compare
 from qgis.core import (
     Qgis, QgsCategorizedSymbolRenderer, QgsFillSymbol, QgsLineSymbol, QgsProject,
@@ -18,8 +20,14 @@ from qgis.core import (
 )
 
 import run_checks as qa
+import completion_report as completion
+from partial_catalog import SUPPORTED, automatic_partial
+from project_sheets import add_sheet_layouts, verify_sheet_layouts
 
 WORK = Path(ROOT)
+SHEETS = SUPPORTED if WITHOUT_VUPOP else qa.CATALOG
+COMPLETED = not WITHOUT_VUPOP and os.environ.get("KP_COMPLETE_VUPOP") == "1"
+INCLUDE_LAYOUTS = COMPLETED or os.environ.get("MUSES_PROJECT_LAYOUTS") == "1"
 TABLES = Path(TAB)
 DERIVED = not cfg("obvod_shp")
 BOUNDARY = "Odvodený obvod z hranice k. ú." if DERIVED else "Obvod PPÚ zo zadania"
@@ -78,6 +86,17 @@ def style(layer, key, color):
         cats = [QgsRendererCategory(code, symbol(key, fill), name)
                 for code, (name, fill) in read(WORK / "data/ppv_classes.json").items()]
         layer.setRenderer(QgsCategorizedSymbolRenderer("kod", cats))
+    elif key == "hist_vyuzitie":
+        colors = {"les": "#74a274", "lúky a pasienky": "#b5de7a", "orná pôda": "#f7e59a",
+                  "vodné toky": "#2b7bd6", "zastavané plochy (domy, dvory)": "#b78d7f"}
+        categories = []
+        for value in sorted({str(f["kat"]) for f in layer.getFeatures()}):
+            fill = symbol(key, colors.get(value, color))
+            if value.startswith("nerozpoznané"):
+                fill = QgsFillSymbol.createSimple({"style": "b_diagonal", "color": "#79647f",
+                                                   "outline_color": "#79647f", "outline_width": "0.12"})
+            categories.append(QgsRendererCategory(value, fill, value))
+        layer.setRenderer(QgsCategorizedSymbolRenderer("kat", categories))
     else:
         layer.setRenderer(QgsSingleSymbolRenderer(symbol(key, color)))
     if key not in ("obvod", "obvod_cast", "cesty_navrh"):
@@ -93,9 +112,27 @@ def attach(project, group, layer, visible):
 
 def publish(preview=False):
     project = QgsProject()
+    target = WORK / (("podklady" if preview else SITE["_slug"]) + ".qgz")
+    completing = COMPLETED and not preview
+    if completing:
+        completion.verify_originals(WORK)
+        if target.is_file():
+            if not project.read(str(target)):
+                raise RuntimeError(f"Nepodarilo sa otvoriť pôvodný projekt {target.name}. {project.error()}")
+            missing = [layer.name() for layer in project.mapLayers().values() if not layer.isValid()]
+            if missing:
+                raise RuntimeError("Skontrolujte zdroje vrstiev pôvodného projektu – " + ", ".join(missing))
+    # Keep manual layers, styling, layout edits and visibility when extending an existing project.
+    existing = list(project.mapLayers().values())
+    generated = {layer.customProperty("muses/source"): layer for layer in existing}
+    rasters = {Path(layer.source()) for layer in existing if isinstance(layer, QgsRasterLayer)}
+    reviewed = {layer.customProperty("muses/accepted") for layer in existing}
+    tree = project.layerTreeRoot()
     title = "Podklady" if preview else "MÚSES a VZFU"
     if WITHOUT_VUPOP:
         title += " · pracovná verzia bez VÚPOP"
+    elif completing:
+        title += " · pracovná verzia doplnená o VÚPOP"
     project.setTitle(f"{title} · {KU['nazov']} ({KU['kod']})")
     project.setCrs(CRS)
     project.setFilePathStorage(Qgis.FilePathType.Relative)
@@ -103,12 +140,16 @@ def publish(preview=False):
     if not preview:
         groups.extend(GROUPS)
     for name, layers in groups:
-        group = project.layerTreeRoot().addGroup(name)
+        group = tree.findGroup(name) or tree.addGroup(name)
         for key, label, color, visible in layers:
             if WITHOUT_VUPOP and key in ("bpej", "lpis"):
                 continue
             if WITHOUT_VUPOP and key == "hony":
                 label = "Hony bez určenia funkcie"
+            if key in generated:
+                if key == "hony" and generated[key].name() == "Hony bez určenia funkcie":
+                    generated[key].setName(label)
+                continue
             layer = gpkg_layer(key)
             layer.setName(label)
             layer.setCustomProperty("muses/source", key)
@@ -119,10 +160,10 @@ def publish(preview=False):
                 extent = layer.extent()
                 extent.scale(1.15)
                 project.viewSettings().setDefaultViewExtent(QgsReferencedRectangle(extent, CRS))
-    raster_group = project.layerTreeRoot().addGroup("Rastrové podklady")
+    raster_group = tree.findGroup("Rastrové podklady") or tree.addGroup("Rastrové podklady")
     for key, label in RASTERS:
         file = Path(RAST) / (key + ".tif")
-        if preview and not file.is_file():
+        if file in rasters or (preview and not file.is_file()):
             continue
         attach(project, raster_group, QgsRasterLayer(str(file), label), key == "hillshade")
     if not preview:
@@ -130,15 +171,19 @@ def publish(preview=False):
         if accepted.is_file():
             from osgeo import ogr
             db = ogr.Open(str(accepted))
-            group = project.layerTreeRoot().insertGroup(0, "Posúdené prvky")
+            group = tree.findGroup("Posúdené prvky") or tree.insertGroup(0, "Posúdené prvky")
             for item in db:
                 key = item.GetName()
+                if key in reviewed:
+                    continue
                 layer = QgsVectorLayer(f"{accepted}|layername={key}", key, "ogr")
                 layer.setCustomProperty("muses/accepted", key)
                 attach(project, group, layer, False)
-    name = "podklady" if preview else SITE["_slug"]
-    target = WORK / (name + ".qgz")
-    temporary = WORK / (name + ".new.qgz")
+    links = {}
+    if INCLUDE_LAYOUTS and not preview:
+        retained = completion.embedded_sheets(project, WORK) if completing else set()
+        links = add_sheet_layouts(project, WORK, (sheet for sheet in SHEETS if sheet not in retained))
+    temporary = target.with_suffix(".new.qgz")
     if not project.write(str(temporary)):
         raise RuntimeError(project.error())
     count = len(project.mapLayers())
@@ -147,6 +192,9 @@ def publish(preview=False):
     if (not check.read(str(temporary)) or len(check.mapLayers()) != count
             or any(not layer.isValid() for layer in check.mapLayers().values())):
         raise RuntimeError(f"Cannot reopen {temporary}")
+    verify_sheet_layouts(check, links)
+    if completing and completion.embedded_sheets(check, WORK) != set(SHEETS):
+        raise RuntimeError("V projekte chýba niektorý z 39 mapových listov.")
     check.clear()
     if target.exists():
         archive = WORK / "backups" / datetime.now().strftime("project_%Y%m%d_%H%M%S_%f")
@@ -158,17 +206,20 @@ def publish(preview=False):
 
 
 def report(target, count):
-    from partial_catalog import SKIPPED, SUPPORTED, REUSED
-    maps = qa.verify_maps(WORK / "mapy", {})
-    expected = SUPPORTED if WITHOUT_VUPOP else qa.CATALOG
+    from partial_catalog import SKIPPED, REUSED
+    maps = (qa.verify_maps(WORK / "mapy", {}, catalog=SHEETS) if automatic_partial(WITHOUT_VUPOP)
+            else qa.verify_maps(WORK / "mapy", {}))
+    expected = SHEETS
     if set(maps["complete"]) != set(expected):
         raise ValueError("Sheet catalog does not match the selected mode")
+    if not COMPLETED:
+        qa.portable_exports(WORK, expected)
     ppv, history, kes, network = [read(TABLES / name) for name in
                                   ("ppv_qa.json", "history_qa.json", "kes.json", "network_qa.json")]
     if not ppv["passed"] or not history["passed"]:
         raise ValueError("Invalid PPV or historical coverage")
     source_counts = read(WORK / "data/source_qa.json")
-    sources = qa.input_manifest(WORK)
+    sources = qa.input_manifest(WORK, without_vupop=WITHOUT_VUPOP)
     balance = "VZFU_bilancia_druhov_pracovna.csv" if WITHOUT_VUPOP else "VZFU_bilancia_druhov.csv"
     with (TABLES / balance).open(encoding="utf-8-sig") as file:
         totals = list(csv.reader(file, delimiter=";"))[-1]
@@ -183,12 +234,23 @@ def report(target, count):
         "Porovnať prvky MÚSES s okresným RÚSES a podkladmi ŠOP SR.",
         "V teréne overiť priechodnosť biokoridorov a prístup na pozemky vrátane križovaní.",
     ]
-    if unknown:
-        checks.append(f"Na historickej mape overiť nerozpoznané plochy ({unknown / 10000:.2f} ha).")
+    if COMPLETED:
+        checks[:0] = [completion.NOTICE, completion.CHECK]
+    if unknown > history.get("tolerance_m2", 1.0):
+        share = 100 * unknown / history["boundary_m2"]
+        checks.append(f"Na historickej mape sa nepodarilo rozpoznať {unknown / 10000:.2f} ha "
+                      f"({share:.1f} % obvodu). Zmeny výmer za celý obvod nemožno spoľahlivo vyčísliť. "
+                      "Rozpoznané plochy treba overiť na origináli.")
     checks.extend(f"Zdroj {name} neobsahoval prvky v rozsahu dotazu." for name, n in source_counts.items() if not n)
     checks.extend(f"Vrstva {key} má prvky v okolí, v obvode však nepokrýva žiadnu plochu."
                   for key, values in coverage.items() if source_counts[key] and not values["features"])
     decisions = compare(WORK, GPKG)
+    provenance = source_notes(WORK)
+    raw_lines = sources.get("geologia50_linie.geojson", {}).get("features")
+    imported_lines = source_counts.get("geologia50_linie")
+    if raw_lines is not None and imported_lines is not None and raw_lines > imported_lines:
+        provenance.append(f"Geologické línie ŠGÚDŠ · zo služby {raw_lines}, po vynechaní "
+                          f"úplných duplicít {imported_lines}. Pôvodný súbor zostal nezmenený.")
     if decisions:
         checks.append("Mapy a bilancie vychádzajú z výpočtu. Posúdené varianty sú uložené samostatne.")
         for item in decisions:
@@ -197,7 +259,7 @@ def report(target, count):
     lines = [
         f"# MÚSES a VZFU pre k. ú. {KU['nazov']} ({KU['kod']})",
         "", f"Pracovný návrh pre okres {KU['okres']}. {BOUNDARY} má výmeru {area:.2f} ha.",
-        "", "## Súčasný stav a návrh", "",
+        "", "## Pôvodný KES a aktualizovaná bilancia" if COMPLETED else "## Súčasný stav a návrh", "",
         f"Koeficient ekologickej stability je v súčasnom stave {kes['kc']:.3f}. "
         f"Po realizácii navrhnutých opatrení vychádza {kes['kn']:.3f}.",
         f"Bilancia druhov pozemkov uvádza {totals[1]} ha pred návrhom a {totals[3]} ha po návrhu.",
@@ -219,18 +281,28 @@ def report(target, count):
         *[f"- {issue['code']} ({issue['layer']}, FID {issue['fid']}) — {issue['reason']}."
           for issue in network["issues"]],
         "", "## Zdroje a výstupy", "",
-        "ÚGKK SR poskytol hranice katastra, DMR a WMS podklady ZBGIS. "
+        "ÚGKK SR poskytol DMR a WMS podklady ZBGIS. "
         "Cesty, sídla a chránené územia vychádzajú z údajov © prispievateľov OpenStreetMap (ODbL).",
+        "", *[f"- {note}" for note in provenance],
         "", *[f"- [{key}]({data['url']}) · {data['features']} prvkov · {data['downloaded_utc']}"
               for key, data in sources.items()],
         "", f"[Projekt QGIS]({target.name}) obsahuje {count} vrstiev. "
         f"Overených bolo {len(maps['complete'])} listov s náhľadmi.",
         "", "[Tabuľky](tabulky/) · [Mapy](mapy/) · [Záznam kontroly](tabulky/project_qa.json)",
     ]
-    if WITHOUT_VUPOP:
+    if INCLUDE_LAYOUTS:
+        lines.extend(["", (f"V správcovi rozložení QGIS je {len(expected)} náhľadov A3. "
+                           "Na tlač použite pôvodné PDF v priečinku [mapy](mapy/). "
+                           "Pri prenose skopírujte celý priečinok projektu.")])
+    reused = list(REUSED) if WITHOUT_VUPOP and not automatic_partial(WITHOUT_VUPOP) else []
+    if COMPLETED:
+        reused = list(SUPPORTED)
+        lines[1:1] = completion.scope_lines()
+    elif WITHOUT_VUPOP:
+        note = ("Štyri nezávislé mapy pochádzajú z overenej prípravy tej istej série." if reused else
+                "Pre nedostupnosť služby VÚPOP sa všetkých 29 listov vytvorilo z dostupných podkladov.")
         lines[1:1] = [
-            "", "**Pracovná verzia bez VÚPOP.** Rozsah je 29 z 39 listov. Štyri nezávislé mapy pochádzajú "
-            "z overenej prípravy tej istej série.", "",
+            "", f"**Pracovná verzia bez VÚPOP.** Rozsah je 29 z 39 listov. {note}", "",
             "Využitie pôdy vychádza zo ZBGIS a OSM bez LPIS. Funkcie honov, kvalita a ochrana pôdy, "
             "vodná a veterná erózia podľa BPEJ, OP 6 a návrh vetrolamov sa neposudzovali. "
             "Trasy ciest treba overiť voči chráneným pôdam. KES aj bilancie sú predbežné.",
@@ -238,8 +310,9 @@ def report(target, count):
     (WORK / "sprava.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     qa.write_json(TABLES / "project_qa.json", dict(
         generated_utc=qa.now(), project=target.name, layers=count, derived_boundary=DERIVED,
-        mode="without-vupop" if WITHOUT_VUPOP else "full",
-        skipped=SKIPPED if WITHOUT_VUPOP else {}, reused=list(REUSED) if WITHOUT_VUPOP else [],
+        mode=completion.MODE if COMPLETED else "without-vupop" if WITHOUT_VUPOP else "full",
+        cadastral_sources=provenance,
+        skipped=SKIPPED if WITHOUT_VUPOP else {}, reused=reused,
         unknown_history_ha=unknown / 10000, area_ha=area, notes=checks, issues=network["issues"],
         decisions=decisions, geological_coverage=coverage,
         outputs={p.relative_to(WORK).as_posix(): qa.digest(p)

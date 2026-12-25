@@ -34,6 +34,12 @@ EN_STEPS = {
 
 MESSAGES = {
     "sk": {
+        "complete_help": "dopočítať iba 10 chýbajúcich máp po obnove VÚPOP",
+        "complete_usage": "Použite --site <územie> --complete-vupop samostatne.",
+        "complete_resume": "Po doplnení 10 máp zvoľte „Projekt a správa“ alebo „Celý výpočet“, ktorý zosúladí všetky návrhy s VÚPOP.",
+        "partial_status": "Bez VÚPOP",
+        "partial_run": "VÚPOP je nedostupný. Pokračujem bez údajov o pôde a LPIS. S ostatnými podkladmi možno vytvoriť najviac {count} z {total} máp.",
+        "partial_resume": "Pokračujem s podkladmi bez VÚPOP. V tomto režime možno vytvoriť najviac {count} z {total} máp.",
         "language_help": "jazyk rozhrania (sk alebo en)",
         "site_help": "názov súboru v sites/ (bez .yaml) alebo cesta k nemu",
         "steps_help": "len tieto kroky",
@@ -51,6 +57,12 @@ MESSAGES = {
         "bpv_missing": "Chýba bpv_offset: spustiť --site <nazov> --steps bpv alebo zadať hodnotu v sites/*.yaml.",
     },
     "en": {
+        "complete_help": "complete only the 10 missing sheets after VÚPOP recovers",
+        "complete_usage": "Use --site <area> --complete-vupop alone.",
+        "complete_resume": "After adding the 10 sheets, publish the project alone or run the full workflow to align all proposals with VÚPOP.",
+        "partial_status": "Without VÚPOP",
+        "partial_run": "VÚPOP is unavailable. With the other inputs, up to {count} of {total} sheets can be created without soil data or LPIS.",
+        "partial_resume": "Resuming without VÚPOP. This mode supports up to {count} of {total} sheets.",
         "language_help": "interface language (sk or en)",
         "site_help": "configuration name in sites/ (without .yaml) or its path",
         "steps_help": "run only these steps",

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Explicit omissions for the 71-site run without VÚPOP. Full mode still needs 39 sheets."""
+"""Explicit omissions without VÚPOP. Full mode still needs 39 sheets."""
+import os
+
 from run_checks import CATALOG
 
 SKIPPED = {
@@ -21,3 +23,12 @@ NEW = tuple(name for name in SUPPORTED if name not in REUSED)
 MUSES_KEYS = ("2", "3a", "3b", "5", "6", "7", "vm1", "vm2", "vm3")
 VZFU_KEYS = ("A3c", "A3d", "A4", "A6a", "A6b", "A7", "A9", "A10", "A11",
              "AG", "C1", "C1a", "C3a", "C4", "C4a", "C5a")
+
+# Only the terrain campaign has four previously verified independent maps.
+FRESH_MUSES_KEYS = ("1", *MUSES_KEYS)
+FRESH_VZFU_KEYS = ("A1", "A3a", "A3b", *VZFU_KEYS)
+
+
+def automatic_partial(without_vupop: bool) -> bool:
+    return (without_vupop and os.environ.get("KP_AUTO_WITHOUT_VUPOP") == "1"
+            and os.environ.get("KP_TERRAIN_MODE") != "without-vupop")

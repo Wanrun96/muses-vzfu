@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # B_UM-7: historické využitie krajiny v období 1876 až 1884 podľa III. vojenského mapovania.
 # Vstup: hist_trieda.tif s bunkou 10 m; ručne odčítané toky a sídla v historia.tok_px a historia.domy_px.
-# Plochy bez značiek sa zaraďujú do ornej pôdy, okrem nečitateľných plôch (šrafy, popis), ktoré ostávajú nerozpoznané.
+# Ak je väčšina obvodu nečitateľná, zvyšok bez značiek nemožno považovať za ornú pôdu.
 import csv
+import json
 from osgeo import gdal, ogr
 from common import *
-from build_helpers import add_feature, layer_geometry, validate_partition
+from build_helpers import add_feature, intersection_area, layer_geometry, union_geometries, validate_partition
 from raster_io import check_history_grid
 
 obv = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("obvod").getFeatures()]).makeValid()
@@ -33,12 +34,14 @@ if HOUSES:
     hz = QgsGeometry.unaryUnion([QgsGeometry.fromPointXY(QgsPointXY(X0 + x * S, Y1 - y * S)).buffer(30, 8) for x, y in HOUSES])
     zast = zast.combine(hz) if not zast.isEmpty() else hz
 
-# Note: VM 1 code 9 (water bodies, including modern reservoirs) is excluded here.
-# Modern reservoirs (e.g. Oravská priehrada) should not appear as historical water (1876–1884).
-if not BV:
-    # no traced channel: present streams from VM 1 (only code 10 for waterways, not 9 for water bodies/reservoirs)
-    bv = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("vm1").getFeatures() if f["kod"] == 10])
-NEROZP = "nerozpoznané (šrafy, popis – bez čitateľných značiek)"
+# Decide on the clipped area, not the rectangular scan with its WMS margins.
+hatched_m2 = intersection_area(necit.makeValid(), obv)
+mostly_unreadable = hatched_m2 > obv.area() / 2
+if not mostly_unreadable and bv.isEmpty():
+    # Present-day channels are not historical observations. Keep them out of
+    # the arable remainder without overwriting signs visible on the old map.
+    necit = union_geometries([necit] + [f.geometry() for f in gpkg_layer("vm1").getFeatures() if f["kod"] == 10])
+NEROZP = "nerozpoznané"
 hv = QgsVectorLayer("MultiPolygon?crs=EPSG:5514&field=kat:string&field=vymera_ha:double", "hist_vyuzitie", "memory")
 done = QgsGeometry()
 def add(kat, g):
@@ -57,10 +60,12 @@ add("vodné toky", bv)
 add("zastavané plochy (domy, dvory)", zast)
 add("les", les)
 add("lúky a pasienky", luky)
-add(NEROZP, necit)
-add("orná pôda", obv)
+add(NEROZP, obv if mostly_unreadable else necit)
+if not mostly_unreadable:
+    add("orná pôda", obv)
 save(hv, "hist_vyuzitie")
-validate_partition(gpkg_layer("hist_vyuzitie"), obv, os.path.join(TAB, "history_qa.json"))
+qa_path = os.path.join(TAB, "history_qa.json")
+qa = validate_partition(gpkg_layer("hist_vyuzitie"), obv, qa_path)
 A = {}
 for f in hv.getFeatures(): A[f["kat"]] = A.get(f["kat"], 0) + f["vymera_ha"]
 print({k: round(v, 1) for k, v in A.items()}, "sum", round(sum(A.values()), 2))
@@ -75,15 +80,37 @@ for f in gpkg_layer("vm1").getFeatures():
     cur[grp] = cur.get(grp, 0) + f.geometry().area() / 1e4
 hist = {"orná pôda": A.get("orná pôda", 0), "lúky, pasienky, TTP": A.get("lúky a pasienky", 0), "les, NDV": A.get("les", 0),
         "vody, mokrade": A.get("vodné toky", 0), "ostatné (zastavané, cesty, sady)": A.get("zastavané plochy (domy, dvory)", 0),
-        "nerozpoznané (III. VM nečitateľná)": A.get(NEROZP, 0)}
+        NEROZP: A.get(NEROZP, 0)}
 tot = sum(cur.values())
 hist_total = sum(hist.values())
+unknown_pct = 100 * hist[NEROZP] / hist_total
+comparable = hist[NEROZP] * 1e4 <= qa["tolerance_m2"]
+qa.update(hatched_ha=hatched_m2 / 1e4, unknown_ha=hist[NEROZP], unknown_percent=unknown_pct,
+          arable_by_remainder=not mostly_unreadable, comparison_supported=comparable)
+with open(qa_path, "w", encoding="utf-8") as fh:
+    json.dump(qa, fh, indent=2)
+warning = ""
+if not comparable:
+    warning = ("Nerozpoznané %s %% obvodu. Zmeny výmer za celý obvod nemožno spoľahlivo vyčísliť."
+               % fnum(unknown_pct))
+    print("WARNING:", warning)
 with open(os.path.join(TAB, "B_UM7_historicke_vs_sucasne.csv"), "w", newline="", encoding="utf-8-sig") as fh:
     w = csv.writer(fh, delimiter=";")
-    w.writerow(["kategória", "1876 – 1884 (ha)", "1876 – 1884 (%)", "súčasnosť (ha)", "súčasnosť (%)", "zmena (ha)"])
-    for k in ["orná pôda", "lúky, pasienky, TTP", "les, NDV", "vody, mokrade", "ostatné (zastavané, cesty, sady)",
-              "nerozpoznané (III. VM nečitateľná)"]:
-        w.writerow([k, round(hist[k], 1), round(100 * hist[k] / hist_total, 1), round(cur.get(k, 0), 1), round(100 * cur.get(k, 0) / tot, 1),
-                    round(cur.get(k, 0) - hist[k], 1)])
-    w.writerow(["Spolu", round(hist_total, 1), 100.0, round(tot, 1), 100.0, round(tot - hist_total, 1)])
+    w.writerow(["kategória", "1876 – 1884 (ha)", "1876 – 1884 (%)", "súčasnosť (ha)", "súčasnosť (%)", "zmena (ha)", "poznámka"])
+    for k, past in hist.items():
+        present = cur.get(k, 0)
+        # A missing detection is not evidence that the category was absent.
+        old = [round(past, 1), round(100 * past / hist_total, 1)] if comparable or past else ["", ""]
+        now = [round(present, 1), round(100 * present / tot, 1)] if k != NEROZP else ["", ""]
+        change = round(present - past, 1) if comparable and k != NEROZP else ""
+        note = ""
+        if k == NEROZP:
+            note = warning
+        elif k == "orná pôda" and past:
+            note = "Odhad zo zvyšnej plochy bez značiek."
+        elif not comparable:
+            note = "Iba rozpoznaná plocha, overiť na origináli." if past else "Historický údaj chýba."
+        w.writerow([k, *old, *now, change, note])
+    w.writerow(["Spolu", round(hist_total, 1), 100.0, round(tot, 1), 100.0,
+                round(tot - hist_total, 1) if comparable else "", warning])
 print("table written", {k: round(v, 1) for k, v in cur.items()})

@@ -33,9 +33,22 @@ def snapshot(root):
     return {path: stamp(path) for name in CATALOG for path in output_paths(root, name)}
 
 
-def verify_maps(root, previous):
+def portable_exports(root, sheets):
+    """Publish report paths relative to the calculation, independent of the export PC."""
+    for name in sheets:
+        pdf, png, report = output_paths(Path("mapy"), name)
+        path = root / report
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        export = data.setdefault("export", {})
+        paths = {"pdf_path": pdf.as_posix(), "png_path": png.as_posix()}
+        if any(export.get(k) != v for k, v in paths.items()):
+            export.update(paths)
+            write_json(path, data)
+
+
+def verify_maps(root, previous, catalog=CATALOG):
     complete, incomplete = [], {}
-    for name in CATALOG:
+    for name in catalog:
         pdf, png, report = output_paths(root, name)
         issues = []
         for path in (pdf, png, report):
@@ -61,7 +74,23 @@ def verify_maps(root, previous):
             incomplete[name] = issues
         else:
             complete.append(name)
-    return dict(expected=len(CATALOG), complete=complete, incomplete=incomplete)
+    return dict(expected=len(catalog), complete=complete, incomplete=incomplete)
+
+
+def archive_omitted_maps(root, run_id, omitted):
+    """Keep earlier full-run sheets out of a partial delivery, preserving their originals."""
+    maps = root / "mapy"
+    archive = root / "backups" / run_id / "mapy"
+    for name in omitted:
+        for path in output_paths(maps, name):
+            if not path.is_file():
+                continue
+            target = archive / path.relative_to(maps)
+            if (not path.resolve().is_relative_to(root.resolve()) or
+                    not target.resolve().is_relative_to(root.resolve()) or target.exists()):
+                raise ValueError(f"Cannot safely archive {path}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            path.rename(target)
 
 
 def backup_proposal(root, gpkg, run_id):
@@ -86,10 +115,14 @@ def backup_proposal(root, gpkg, run_id):
     return str(dst)
 
 
-def input_manifest(root):
+def input_manifest(root, without_vupop=False):
+    from source_catalog import GROUPS
+
     raw = root / "data" / "raw"
     records = {}
     for path in sorted(raw.glob("*.geojson.source.json")):
+        if without_vupop and path.name.removesuffix(".geojson.source.json") in GROUPS["vupop"]:
+            continue
         record = json.loads(path.read_text(encoding="utf-8"))
         source = raw / path.name.removesuffix(".source.json")
         if digest(source) != record.get("sha256"):

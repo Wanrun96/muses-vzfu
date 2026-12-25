@@ -1,8 +1,9 @@
 [general]
 name=MÚSES a VZFU
 description=Výpočet, kontrola a posúdenie prvkov MÚSES a VZFU v katastrálnom území.
-about=Spúšťa lokálne skripty muses-vzfu, otvára projekt a uchováva posúdené varianty oddelene od výpočtu.
-version=0.1.0
+about=Zadajte údaje o území a vyberte výstupný priečinok. Doplnok obsahuje výpočtové skripty a pripraví projekt QGIS s mapami. Na celý výpočet potrebujete QGIS s GRASS GIS a internetové pripojenie.
+version=0.3.0
+icon=logo.svg
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 author=Projekt muses-vzfu

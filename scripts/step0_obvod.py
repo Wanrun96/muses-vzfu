@@ -59,3 +59,8 @@ for r in rows: print(*r, sep=" | ")
 print("holes ha", [round(h.area() / 1e4, 3) for h in holes], "separate parts ha", [round(g.area() / 1e4, 3) for g in sep])
 tr = QgsCoordinateTransform(CRS, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
 print("centroid WGS84", tr.transform(c))
+
+# Leave a usable project even if a later online data service is unavailable.
+if os.environ.get("MUSES_PROJECT_LAYOUTS") == "1" and not os.path.isfile(os.path.join(ROOT, "podklady.qgz")):
+    from publish_project import publish
+    publish(preview=True)

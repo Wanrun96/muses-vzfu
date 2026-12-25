@@ -71,6 +71,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in calls], ["step0_obvod.py"])
         self.assertIn("Processing stopped", output)
 
+    @unittest.skipUnless(os.name == "nt", "Windows QGIS Desktop environment")
+    def test_desktop_child_can_find_pyqgis_and_grass(self):
+        with tempfile.TemporaryDirectory() as root:
+            bindings = Path(root) / "apps/qgis/python"
+            (bindings / "qgis").mkdir(parents=True)
+            grass = str(Path(root) / "apps/grass/etc/python")
+            for existing in (grass, os.pathsep.join([str(bindings), grass])):
+                with patch.dict(os.environ, QGIS_ROOT=root, PYTHONPATH=existing):
+                    code, calls, _ = self.execute(["--site", "modra", "--steps", "obvod"])
+                    self.assertEqual(code, 0)
+                    self.assertEqual(calls[0].args[1]["PYTHONPATH"].split(os.pathsep), [str(bindings), grass])
+                    self.assertEqual(os.environ["PYTHONPATH"], existing)
+
     def test_download_failure_stops_dependent_processing(self):
         code, calls, output = self.execute(
             ["--site", "modra", "--steps", "stiahnut", "priprava", "mapy"], results=1

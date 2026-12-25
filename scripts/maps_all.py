@@ -11,7 +11,9 @@ from common import GPKG, processing
 from build_helpers import clipped_polygons
 from site_cfg import WITHOUT_VUPOP
 from functools import lru_cache
-from raster_io import clip_to_boundary
+from raster_io import clip_to_boundary, portable_history_vrt
+from cadastral import overview_source
+from slovakia_overview import CREDIT as INSET_CREDIT, slovakia_inset
 from qgis.PyQt.QtGui import QColor
 
 SRC_BASE = (("hranica obvodu PPÚ zo zadania" if cfg("obvod_shp") else "odvodený obvod z hranice k. ú.")
@@ -135,7 +137,8 @@ def bum1():
     ku = vlayer("katastre", "Hranice katastrálnych území")
     single(ku, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#555555", "outline_width": "0.3", "outline_style": "dash"}))
     label(ku, "nazov", 7, "#444444", True, italic=True); s.add(ku)
-    tr = vlayer("katastre", "Katastrálne územie " + KU["nazov"], "nazov = '%s'" % KU["nazov"].replace("'", "''")); single(tr, fill_sym("#ffe9a8", "#b8860b", 0.6, 160)); s.add(tr)
+    tr = vlayer("katastre", "Katastrálne územie " + KU["nazov"], "kod = '%s'" % str(KU_KOD).replace("'", "''"))
+    single(tr, fill_sym("#ffe9a8", "#b8860b", 0.6, 160)); s.add(tr)
     rd = vlayer("osm_roads", "Cesty I. a II. triedy, diaľnica", "type IN ('primary','secondary','trunk','motorway')"); single(rd, line_sym("#d0302a", 0.7)); s.add(rd)
     rd3 = vlayer("osm_roads", "Cesty III. triedy", "type IN ('tertiary')"); single(rd3, line_sym("#e08a2a", 0.45)); s.add(rd3)
     if NREF:
@@ -150,20 +153,19 @@ def bum1():
     ps = vlayer("chranene", "Chránené územia a územia NATURA 2000 (podľa OSM, overiť v ŠOP SR)")
     single(ps, fill_sym("#2e8b57", "#1b5e3a", 0.4, 255, "b_diagonal")); label(ps, "nazov", 6.5, "#1b5e3a", True, italic=True); s.add(ps)
     les = vlayer("osm_landuse", "Lesy", "type IN ('forest','wood')"); single(les, fill_sym("#7fbf7a", "#7fbf7a", 0.05, 200)); s.add(les)
-    sk = wms("https://zbgisws.skgeodesy.sk/zbgis_administrativne_hranice_wms_featureinfo/service.svc/get", "3", "SR")
-    kr = wms("https://zbgisws.skgeodesy.sk/zbgis_administrativne_hranice_wms_featureinfo/service.svc/get", "1", "okresy")
-    pt = QgsVectorLayer("Point?crs=EPSG:5514", "poloha", "memory")
-    f = QgsFeature(); f.setGeometry(QgsGeometry.fromPointXY(ext.center())); pt.dataProvider().addFeatures([f])
-    single(pt, marker_sym("#e00000", 3.5, "star"))
-    for l in (pt, kr, sk): QgsProject.instance().addMapLayer(l, False)
-    s.inset = {"layers": [pt, kr, sk], "extent": QgsRectangle(-600000, -1350000, -150000, -1120000)}
+    s.inset = slovakia_inset(ext.center())
+    for layer in s.inset["layers"]: QgsProject.instance().addMapLayer(layer, False)
     o = OBV()
-    sus = sorted(set(f["nazov"] for f in vlayer("katastre").getFeatures() if f["nazov"] != KU["nazov"] and f.geometry().intersects(o.buffer(50, 2))))
+    vicinity = o.buffer(50, 2)
+    sus = sorted({f["nazov"] for f in ku.getFeatures()
+                  if str(f["kod"]) != str(KU_KOD) and f.geometry().intersects(vicinity)})
     s.notes = NOTE("B_UM-1", [
         "K. ú. %s, okres %s, %s kraj. Obvod PPÚ %s ha netto" % (KU["nazov"], KU["okres"], KU["kraj"], ha(o.area() / 1e4)),
         "(bez intravilánu a enkláv). Susedné k. ú.: %s." % listing(sus, 6),
         ruses_text(), protected_text()])
-    s.source = SRC("B_UM-1", "ÚGKK SR (INSPIRE CP – katastrálne územia, ZBGIS), OpenStreetMap (chránené územia, cesty)%s." % (", " + RUSES_N if RUSES_N else ""))
+    s.source = SRC("B_UM-1", "%s, OpenStreetMap (chránené územia, cesty)%s." %
+                   (overview_source(RAW), ", " + RUSES_N if RUSES_N else ""))
+    s.source += " " + INSET_CREDIT
     s.render("B_UM_1_sirsie_vztahy")
 
 # ------------------------------------------------------------------ B_UM-2
@@ -419,24 +421,28 @@ def bum7():
     add_obvod(s)
     msk = vlayer("obvod", "maska")
     msk.setRenderer(QgsInvertedPolygonRenderer(QgsSingleSymbolRenderer(fill_sym("#ffffff", "#ffffff", 0, 190)))); s.add(msk, False)
-    les = vlayer("vm1_raw", "Súčasné lesy a NDV (obrys, pre porovnanie)", "kod IN (5,6)")
+    les = vlayer("vm1", "Súčasné lesy a nelesná drevinová vegetácia (NDV)", "kod IN (5,6,7)")
     single(les, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#004d00", "outline_width": "0.3"})); s.add(les)
     hv = vlayer("hist_vyuzitie", "Využitie pozemkov 1876 – 1884 (interpretácia III. VM)")
     a = {}
     for f in hv.getFeatures(): a[f["kat"]] = a.get(f["kat"], 0) + f["vymera_ha"]
+    # Older projects include a longer explanation in the category name.
+    unknown_key = next((k for k in a if k.startswith("nerozpoznané")), "nerozpoznané")
+    unknown = a.get(unknown_key, 0)
+    unknown_pct = 100 * unknown / sum(a.values())
+    incomplete = unknown * 1e4 > 1   # 1 m² partition tolerance in build_hist.py
     categorized(hv, "kat", [(k, "%s (%s ha)" % (l, ha(a.get(k, 0))), sy) for k, l, sy in [
-        ("les", "les (značky listnatého lesa – krúžky)", fill_sym("#5f9e55", "#2f5e2a", 0.15, 170)),
+        ("les", "les podľa značiek listnatých a ihličnatých stromov", fill_sym("#5f9e55", "#2f5e2a", 0.15, 190)),
         ("lúky a pasienky", "lúky a pasienky (plochy so značkami trávnych porastov)", fill_sym("#b5de7a", "#5a8a2a", 0.15, 170)),
-        ("orná pôda", "orná pôda (polia s parcelnými hranicami, bez značiek)", fill_sym("#f7e59a", "#8a8a8a", 0.15, 170)),
+        ("orná pôda", "orná pôda (odhad zo zvyšnej plochy bez značiek)", fill_sym("#f7e59a", "#8a8a8a", 0.15, 170)),
         ("zastavané plochy (domy, dvory)", LEG("hist_zastavane", "zastavané plochy (domy, dvory)"), fill_sym("#b78d7f", "#5a3a2a", 0.3, 230)),
         ("vodné toky", LEG("hist_toky", "vodné toky"), fill_sym("#2b7bd6", "#2b7bd6", 0.1, 230)),
-        ("nerozpoznané (šrafy, popis – bez čitateľných značiek)", "nerozpoznané (šrafy terénu, popis – značky nečitateľné)",
-         fill_sym("#7a4a8a", "#7a4a8a", 0.2, 200, "b_diagonal"))] if a.get(k, 0) > 0])
-    label(hv, "if($area > 400000, kat, '')", 7, "#333333", True, italic=True)
+        (unknown_key, "nerozpoznané využitie", fill_sym("#84509b", "#7a4a8a", 0.15, 48))] if a.get(k, 0) > 0])
+    label(hv, "if($area > 400000 AND kat NOT LIKE 'nerozpoznané%', kat, '')", 7, "#333333", True, italic=True)
     s.add(hv)
     title = "Podklad: III. vojenské mapovanie (1876 – 1884), v sivej škále"
-    if WITHOUT_VUPOP:
-        # Use the exact WMS mosaic verified for this campaign's interpretation.
+    if WITHOUT_VUPOP or os.path.isfile(os.path.join(RAW, "img", "hm3.jpg")):
+        # Display the same scan that was interpreted, even in a full calculation.
         vrt = os.path.join(RAST, "hist_podklad.vrt")
         x0, y0, x1, y1 = BBOX
         image = gdal.Translate(vrt, os.path.join(RAW, "img", "hm3.jpg"), format="VRT",
@@ -444,6 +450,7 @@ def bum7():
         if image is None:
             raise RuntimeError("Cannot georeference historical mosaic")
         image = None
+        portable_history_vrt(vrt, os.path.join(RAW, "img", "hm3.jpg"))
         h = QgsRasterLayer(vrt, title)
         if not h.isValid():
             raise ValueError("Invalid history backdrop")
@@ -451,21 +458,24 @@ def bum7():
         h = wms("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1", title)
     if h.isValid():
         hs = QgsHueSaturationFilter(); hs.setGrayscaleMode(QgsHueSaturationFilter.GrayscaleLuminosity); h.pipe().set(hs)
-        h.renderer().setOpacity(0.75)
+        h.renderer().setOpacity(0.42 if unknown_pct > 50 else 0.75)
     s.add(h)
-    cur = vm1_areas()
-    d = dict(orna=ha(a.get("orná pôda", 0)), les=ha(a.get("les", 0)), orna_dnes="%.0f" % cur.get(1, 0),
-             les_dnes="%.0f" % sum(cur.get(k_, 0) for k_ in (5, 6, 7)),
-             necit=ha(a.get("nerozpoznané (šrafy, popis – bez čitateľných značiek)", 0)))
-    s.notes = NOTE("B_UM-7", [
-        "Poloautomatická vektorizácia značiek III. VM (scripts/hist_detect.py): hranica lesa",
-        "ide po rozsahu krúžkov, lúk po rozsahu trávnych značiek; plochy s parcelnými hranicami",
-        "bez značiek = orná pôda. Orná pôda %s ha → %s ha, les %s ha → %s ha (s NDV)." % (d["orna"], d["orna_dnes"], d["les"], d["les_dnes"]),
-        ("Nerozpoznané %s ha: husté šrafy terénu alebo popis, značky sa nedajú odčítať – nezaradené, overiť na mape." % d["necit"])
-        if a.get("nerozpoznané (šrafy, popis – bez čitateľných značiek)", 0) > 0 else "",
-        "Lúky sú minimálny rozsah (časť značiek splýva s vrstevnicami) – overiť na mape.",
-        "Porovnanie: tabulky/B_UM7_historicke_vs_sucasne.csv."], **d)
-    s.notes = [n for n in s.notes if n]
+    if incomplete:
+        s.notes = [
+            "Využitie pôdy sa nepodarilo určiť na %s ha (%s %% obvodu)." % (ha(unknown), ha(unknown_pct)),
+            "Zmeny výmer za celý obvod nemožno spoľahlivo vyčísliť.",
+            "Šrafy reliéfu a nápisy sťažujú čítanie značiek.",
+            "Rozpoznané plochy sú orientačné. Treba ich overiť na origináli.",
+            "Zelený obrys znázorňuje dnešné lesy a NDV.",
+        ]
+    else:
+        cur = vm1_areas()
+        s.notes = NOTE("B_UM-7", [
+            "Využitie pôdy je odhadnuté podľa značiek III. vojenského mapovania.",
+            "Rozpoznané plochy treba overiť na origináli.",
+            "Zelený obrys znázorňuje dnešné lesy a NDV."],
+            orna=ha(a.get("orná pôda", 0)), les=ha(a.get("les", 0)), orna_dnes="%.0f" % cur.get(1, 0),
+            les_dnes="%.0f" % sum(cur.get(k_, 0) for k_ in (5, 6, 7)), necit=ha(unknown))
     s.source = SRC("B_UM-7", "III. vojenské mapovanie © ÚGKK SR (WMS hm_III_vm), vlastná interpretácia; ZBGIS (súčasný stav).")
     s.render("B_UM_7_historicke_vyuzitie")
 
@@ -592,8 +602,14 @@ def vm3():
 MAPS = {"1": bum1, "2": bum2, "3a": bum3a, "3b": bum3b, "4a": bum4a, "4b": bum4b, "4c": bum4c, "5": bum5, "6": bum6, "7": bum7,
         "vm1": vm1, "vm2": vm2, "vm3": vm3}
 if __name__ == "__main__":
+    from partial_catalog import FRESH_MUSES_KEYS, automatic_partial
+
+    default_keys = FRESH_MUSES_KEYS if automatic_partial(WITHOUT_VUPOP) else MAPS.keys()
     failed = []
-    for a in (sys.argv[1:] or MAPS.keys()):
+    keys = sys.argv[1:] or default_keys
+    for index, a in enumerate(keys, 1):
+        if os.environ.get("MUSES_PROJECT_LAYOUTS") == "1":
+            print(f"[mapy] MÚSES · {index}/{len(keys)} · {a}", flush=True)
         try:
             MAPS[a]()
         except Exception:

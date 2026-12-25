@@ -1,52 +1,84 @@
 # SPDX-FileCopyrightText: 2026 Anton Rakhno
 # SPDX-License-Identifier: GPL-3.0-only
 # Download WMS preview images of the obvod for interpretation
-import sys, os, urllib.parse
 import io
+import re
+import sys
+import urllib.parse
+from functools import partial
+from pathlib import Path
+
+from fetch import RAW, cached_tile, clear_tiles, get, save_bytes
 from PIL import Image
-sys.path.insert(0, os.path.dirname(__file__))
-from fetch import get, RAW
 from site_cfg import BBOX
-D = os.path.join(RAW, "img"); os.makedirs(D, exist_ok=True)
+from source_catalog import WMS_UNAVAILABLE, ServiceUnavailable, stop_for_service
+
+D = Path(RAW) / "img"
+D.mkdir(exist_ok=True)
 X0, Y0, X1, Y1 = BBOX
 SV = {"hm3": ("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1"),
       "zmsr": ("https://zbgisws.skgeodesy.sk/zmsr_wms/service.svc/get", None),
       "orto": ("https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get", "1")}
-def caps(u):
-    import re
-    x = get(u + "?service=WMS&request=GetCapabilities").decode("utf8", "ignore")
-    return re.findall(r"<Name>(?:<!\[CDATA\[)?([^<\]]*)", x)
-for k in (sys.argv[1:] or ["hm3", "zmsr", "orto"]):
-    target = os.path.join(D, k + ".jpg")
-    w, h = int(round((X1 - X0) / 2)), int(round((Y1 - Y0) / 2))
-    if os.path.exists(target):
-        try:
-            with Image.open(target) as cached:
-                cached.load()
-                if cached.size == (w, h):
-                    print("skip", k)
-                    continue
-        except OSError:
-            pass
-    u, l = SV[k]
-    if l is None:
-        n = caps(u); print(k, n); l = n[1]
-    # WMS mozaika z dlaždíc s rozmerom najviac 2000 px.
-    T = 2000; mos = Image.new("RGB", (w, h), "white"); sx = (X1 - X0) / w; sy = (Y1 - Y0) / h
-    for ty in range(0, h, T):
-        for tx in range(0, w, T):
-            tw, th = min(T, w - tx), min(T, h - ty)
-            bx0 = X0 + tx * sx; by1 = Y1 - ty * sy
-            q = {"SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": l, "STYLES": "", "SRS": "EPSG:5514",
-                 "BBOX": "%f,%f,%f,%f" % (bx0, by1 - th * sy, bx0 + tw * sx, by1), "WIDTH": tw, "HEIGHT": th, "FORMAT": "image/jpeg"}
-            data = get(u + "?" + urllib.parse.urlencode(q), timeout=300)
-            try:
-                tile = Image.open(io.BytesIO(data))
-                if tile.size != (tw, th):
-                    raise ValueError(f"WMS {k}: invalid tile dimensions {tile.size}")
-                mos.paste(tile.convert("RGB"), (tx, ty))
-            except OSError:
-                raise SystemExit("WMS %s vrátil chybu: %s" % (k, data[:300]))
-    mos.save(target + ".part", format="JPEG", quality=92)
-    os.replace(target + ".part", target)
+
+
+def caps(url):
+    path = D / "zmsr.capabilities.xml"
+    data = path.read_bytes() if path.is_file() else get(url + "?service=WMS&request=GetCapabilities")
+    names = re.findall(r"<Name>(?:<!\[CDATA\[)?([^<\]]*)", data.decode("utf8"))
+    if len(names) < 2 or not names[1]:
+        raise ValueError("ZBGIS: neplatná odpoveď GetCapabilities.")
+    if not path.is_file():
+        save_bytes(path, data)
+    return names[1]
+
+
+def tile_image(data, tw, th):
+    with Image.open(io.BytesIO(data)) as tile:
+        if tile.size != (tw, th):
+            raise ValueError(f"WMS: invalid tile dimensions {tile.size}")
+        return tile.convert("RGB")
+
+
+def preview(k):
+    target = D / (k + ".jpg")
+    tiles = D / (k + ".tiles")
+    w, h = round((X1 - X0) / 2), round((Y1 - Y0) / 2)
+    if target.is_file():
+        with Image.open(target) as cached:
+            cached.load()
+            if cached.size == (w, h):
+                print("skip", k)
+                return
+    url, layer = SV[k]
+    if layer is None:
+        layer = caps(url)
+    size = 2000
+    mos = Image.new("RGB", (w, h), "white")
+    sx, sy = (X1 - X0) / w, (Y1 - Y0) / h
+    for ty in range(0, h, size):
+        for tx in range(0, w, size):
+            tw, th = min(size, w - tx), min(size, h - ty)
+            bx0, by1 = X0 + tx * sx, Y1 - ty * sy
+            q = {"SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": layer, "STYLES": "",
+                 "SRS": "EPSG:5514", "BBOX": f"{bx0:f},{by1 - th * sy:f},{bx0 + tw * sx:f},{by1:f}",
+                 "WIDTH": tw, "HEIGHT": th, "FORMAT": "image/jpeg"}
+            query = url + "?" + urllib.parse.urlencode(q)
+            tile = cached_tile(tiles, query, get, partial(tile_image, tw=tw, th=th))
+            mos.paste(tile, (tx, ty))
+    temp = target.with_suffix(".jpg.part")
+    mos.save(temp, format="JPEG", quality=92)
+    temp.replace(target)
+    clear_tiles(tiles)
     print(k, w, h)
+
+
+def main(names):
+    for name in names:
+        try:
+            preview(name)
+        except ServiceUnavailable as exc:
+            stop_for_service(WMS_UNAVAILABLE, f"Obrazové podklady ZBGIS (WMS) sú nedostupné: {name}.", exc)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:] or ["hm3", "zmsr", "orto"])

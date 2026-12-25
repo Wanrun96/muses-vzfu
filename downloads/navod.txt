@@ -1,0 +1,69 @@
+MÚSES a VZFU 0.3.0 pre QGIS
+
+Inštalácia
+1. Použite QGIS s GRASS GIS. Doplnok bol overený v QGIS 4.2.3 pre Windows.
+2. V správcovi doplnkov zvoľte inštaláciu zo ZIP a vyberte muses_vzfu.zip.
+   Archív nerozbaľujte. Skripty sú súčasťou doplnku.
+3. Otvorte Doplnky → MÚSES a VZFU → Nové územie…
+
+Prvý výpočet
+1. Vyplňte názov a šesťmiestny kód katastrálneho územia, obec, okres, kraj,
+   autora a dátum. Vyberte priečinok výsledkov.
+2. Ak máte zadanú hranicu PPÚ, pridajte SHP alebo GeoPackage s jednou
+   líniovou alebo polygónovou vrstvou v EPSG:5514. Bez súboru sa použije
+   orientačný obvod odvodený z katastra a údajov OpenStreetMap.
+3. Stlačte Vytvoriť územie. Každé nové územie má samostatný priečinok.
+4. Najskôr skúste Iba obvod a kontrola výmer → Spustiť výpočet.
+   Skontrolujte projekt podklady.qgz a tabuľku tabulky/obvod_vymery.csv.
+   Ak kataster ÚGKK (WFS) neodpovedá, doplnok skúsi overené podklady
+   z rovnakého územia v susednom priečinku. Ak ich nenájde, automaticky
+   použije archív hraníc ZBGIS (GKÚ Bratislava, približne 40 MB).
+   V paneli skontrolujte zdroj a dátum hranice. Podrobnosti nájdete
+   v data/hranica_zdroj.json. Údaje z archívu môžu byť staršie.
+5. Uložte zmeny a v QGIS vytvorte prázdny projekt (Ctrl+N).
+   Na prípravu všetkých 39 máp zvoľte Celý výpočet → Spustiť výpočet.
+   Potrebujete internet a dostupné verejné služby.
+   Pri výpadku VÚPOP bez úplnej lokálnej kópie údajov výpočet automaticky
+   pokračuje s 29 mapami. Zoznam 10 vynechaných máp nájdete v sprava.md.
+
+Ak niektorý krok nemá potrebné údaje, panel uvedie, čo chýba.
+Po vytvorení obvodu možno samostatne spustiť Načítať a overiť podklady.
+Po úspešnom načítaní pokračujte cez Od prípravy údajov. Archív hraníc
+nenahrádza výškové údaje DMR, podklady WMS ani údaje OpenStreetMap.
+
+Automatické pokračovanie po výpadku
+Voľba „Automaticky pokračovať po obnovení služby“ je predvolene zapnutá.
+Pre vybraný priečinok ju môžete vypnúť a znova zapnúť. Čakajúce úlohy
+zostanú v profile QGIS aj po reštarte. Kým je QGIS spustený a doplnok
+zapnutý, každých 10 minút overí dostupnosť služby. Panel môžete zavrieť.
+
+Po obnovení VÚPOP pribudne len 10 chýbajúcich máp. Pri inom dočasnom
+výpadku doplnok zopakuje sťahovanie od skriptu, ktorý zlyhal, a dokončí
+zvolené kroky. Ak môže overiť už stiahnuté údaje, použije ich znova.
+Pri miestnej chybe výpočet automaticky neopakuje. Pozrite priečinok log.
+
+Pri neuložených zmenách doplnok počká. Uložte projekt a ukončite úpravy
+vrstiev. Doplnok môže projekt daného územia dočasne zatvoriť a znova otvoriť.
+
+Ručné doplnenie 10 máp po obnovení VÚPOP
+1. Ak ste projekt zatvorili, zvoľte Otvoriť uložený výpočet… a vyberte
+   priečinok územia, v ktorom je 29 máp.
+2. Ukončite úpravy vrstiev a stlačte Dopočítať 10 máp VÚPOP.
+   Ak služba stále neodpovedá, skúste to neskôr. Pri inej chybe
+   skontrolujte priečinok log.
+3. V jednom projekte bude 39 máp. Pôvodných 29 máp, hranice honov
+   a trasy ciest ostanú bez zmeny. Doplnok uloží zálohu do backups.
+   Prečítajte si sprava.md. VM 1, KES a bilancie SZO a MÚSES zostávajú
+   predbežné. Na prepracovanie celého návrhu použite Celý výpočet.
+
+Výsledky
+Po dokončení zvoľte Otvoriť projekt QGIS → Mapové listy…
+Náhľady sú v projekte QGZ. Na tlač použite PDF v mapy a mapy/VZFU.
+Pri zmene projektu skontrolujte názov územia a cestu v paneli.
+Na mapách širších vzťahov sa prehľad Slovenska načíta z doplnku.
+Na historickej mape skontrolujte šrafované plochy. Ak sa časť územia
+nedala rozpoznať, údaj o zmene výmery v tabuľke zostáva prázdny.
+V súbore sprava.md sú uvedené plochy aj objekty na odborné overenie.
+Pri prenose pracovného projektu skopírujte celý priečinok územia vrátane
+údajov. Ak chcete pokračovať, vyberte Otvoriť uložený výpočet…
+Výstupy sú pracovným návrhom a vyžadujú odbornú a terénnu kontrolu.

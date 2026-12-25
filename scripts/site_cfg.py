@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Nastavenia katastrálneho územia (sites/<nazov>.yaml) a cesty k pracovnému priečinku.
 # Modul nepotrebuje QGIS – používajú ho aj sťahovacie skripty a skripty len s GDAL/numpy.
-import os, math
+import os, math, sys
 import yaml
 import numpy as np
 from cli_i18n import cli_text
@@ -35,9 +35,11 @@ def _load():
 
 
 SITE = _load()
-# Only the explicitly selected, isolated terrain run may omit VÚPOP.
-WITHOUT_VUPOP = os.environ.get("KP_TERRAIN_MODE") == "without-vupop"
-if WITHOUT_VUPOP:
+# An automatic service outage keeps the user's chosen working directory and boundary.
+TERRAIN_WITHOUT_VUPOP = os.environ.get("KP_TERRAIN_MODE") == "without-vupop"
+AUTO_WITHOUT_VUPOP = os.environ.get("KP_AUTO_WITHOUT_VUPOP") == "1"
+WITHOUT_VUPOP = TERRAIN_WITHOUT_VUPOP or AUTO_WITHOUT_VUPOP
+if TERRAIN_WITHOUT_VUPOP:
     if not SITE["_slug"].startswith("t_") or SITE.get("obvod_shp"):
         raise ValueError("This mode requires a terrain campaign site with a derived boundary")
     SITE["_work"] = os.path.join(REPO, "work", "bez_vupop", SITE["_slug"])
@@ -54,14 +56,15 @@ def cfg(key, default=None):
     return v
 
 
-QGIS = os.environ.get("QGIS_ROOT") or cfg("qgis") or (r"C:\Program Files\QGIS 4.2.3" if os.name == "nt" else "/usr")
+QGIS = (os.environ.get("QGIS_ROOT") or cfg("qgis") or os.environ.get("OSGEO4W_ROOT")
+        or (os.path.dirname(os.path.dirname(sys.executable)) if os.name == "nt" else "/usr"))
 
 
 def qgis_paths():
     """(prefix, plugins) pre QgsApplication: inštalácia QGIS pre Windows (apps/qgis) alebo Linux (/usr)."""
     root = QGIS
     if os.path.isdir(os.path.join(root, "apps", "qgis")) or os.name == "nt":
-        prefix = os.path.join(root, "apps", "qgis")
+        prefix = os.environ.get("MUSES_QGIS_PREFIX") or os.path.join(root, "apps", "qgis")
         return prefix, os.path.join(prefix, "python", "plugins")
     return root, os.path.join(root, "share", "qgis", "python", "plugins")
 

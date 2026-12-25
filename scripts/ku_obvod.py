@@ -4,10 +4,11 @@
 #   k. ú. boundary (INSPIRE CP WFS of ÚGKK, by the k. ú. code) minus the built-up area (OSM landuse residential, commercial,
 #   industrial, retail ..., closed by 30 m, parts >= 2 ha). Result: <work>/data/obvod_z_ku.gpkg (polygons with holes).
 # Only an approximation of the real obvod – for a real project use the boundary from the assignment / OÚ PLO.
-import os, sys, json, urllib.parse
+import os, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from site_cfg import SITE, KU, ROOT, RAW, SRC_OBVOD, cfg, qgis_paths
-from fetch import get, overpass_query
+from site_cfg import KU, RAW, SRC_OBVOD, cfg, qgis_paths
+from fetch import get, osm_elements
+from cadastral import read_zones
 from osm_geometry import osm_area
 from qgis.core import *
 QgsApplication.setPrefixPath(qgis_paths()[0], True)
@@ -18,32 +19,27 @@ CRS = QgsCoordinateReferenceSystem("EPSG:5514")
 if cfg("obvod_shp"):
     print("obvod_shp is set in the site file – nothing to do"); sys.exit(0)
 out_ku = os.path.join(RAW, "ku_hranica.geojson")
-if not os.path.exists(out_ku):
-    q = {"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": "cp:CP.CadastralZoning",
-         "outputFormat": "application/json", "srsName": "EPSG:5514", "cql_filter": "nationalCadastalZoningReference='%s'" % KU["kod"]}
-    data = get("https://inspirews.skgeodesy.sk/geoserver/cp/ows?" + urllib.parse.urlencode(q), timeout=300)
-    open(out_ku, "wb").write(data)
-d = json.load(open(out_ku, encoding="utf8"))
-if not d.get("features"):
-    raise SystemExit("K. ú. s kódom %s sa vo WFS ÚGKK nenašlo – skontroluj ku.kod v sites/*.yaml" % KU["kod"])
+d = read_zones(RAW, get, ku=KU)
 print("k. ú.", d["features"][0]["properties"].get("label"), KU["kod"])
 kl = QgsVectorLayer(out_ku, "ku", "ogr")
+if not kl.isValid() or kl.crs() != CRS or kl.featureCount() != len(d["features"]):
+    raise SystemExit("Nepodarilo sa overiť geometriu katastrálneho územia.")
 ku = QgsGeometry.unaryUnion([f.geometry() for f in kl.getFeatures()]).makeValid()
+if ku.isEmpty() or ku.area() <= 0:
+    raise SystemExit("Hranica katastrálneho územia nemá platnú plochu.")
 
 # built-up area from OSM landuse + buildings with buffer
 out_lu = os.path.join(RAW, "osm_intravilan.json")
 bb = ku.boundingBox()
 tr = QgsCoordinateTransform(CRS, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
 r = tr.transformBoundingBox(bb)
-if not os.path.exists(out_lu):
-    b = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
-    ql = ('[out:json][timeout:300];(way["landuse"~"^(residential|commercial|retail|industrial|garages|construction)$"](%s);'
-          'relation["landuse"~"^(residential|commercial|retail|industrial)$"](%s););out geom;' % (b, b))
-    data = overpass_query(ql)   # write only after a successful download
-    open(out_lu, "wb").write(data)
+b = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
+ql = ('[out:json][timeout:300];(way["landuse"~"^(residential|commercial|retail|industrial|garages|construction)$"](%s);'
+      'relation["landuse"~"^(residential|commercial|retail|industrial)$"](%s););out geom;' % (b, b))
+print("[obvod] Načítavam zastavané plochy OpenStreetMap.", flush=True)
 back = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsProject.instance())
 polys = []
-for e in json.load(open(out_lu, encoding="utf8"))["elements"]:
+for e in osm_elements(out_lu, ql, timeout=60):
     area = osm_area(e, back)
     if not area.isEmpty():
         polys.append(area)
@@ -54,12 +50,7 @@ parts = [p for p in built.asGeometryCollection() if p.area() >= cfg("intravilan_
 building_polys = []
 if cfg("intravilan_budovy", False):
     out_osm = os.path.join(RAW, "osm_budovy.json")
-    if not os.path.exists(out_osm):
-        bounds = "%f,%f,%f,%f" % (r.yMinimum(), r.xMinimum(), r.yMaximum(), r.xMaximum())
-        data = overpass_query('[out:json][timeout:300];way["building"](%s);out geom;' % bounds)
-        with open(out_osm, "wb") as stream:
-            stream.write(data)
-    for e in json.load(open(out_osm, encoding="utf8"))["elements"]:
+    for e in osm_elements(out_osm, '[out:json][timeout:300];way["building"](%s);out geom;' % b):
         if e.get("type") != "way" or not e.get("tags", {}).get("building"): continue
         rings = [e["geometry"]] if e["type"] == "way" else []
         for g in rings:

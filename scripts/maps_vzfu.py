@@ -350,6 +350,8 @@ def c2a():
                "nad 12° a zosuvov; hony s funkciou TTP (výsledná mapa). Bez úzkoriadkových",
                "plodín (kukurica, slnečnica) na svahoch nad 7°."], ip_km=ha(ipk))
     s.source = SRC("C_UM-2a", "NPPC–VÚPOP (BPEJ – 5. číslica, sklon), DMR 5.0, vlastný návrh (VM 3, C_UM-1).")
+    if os.environ.get("KP_COMPLETE_VUPOP") == "1":
+        s.source = "Pracovný návrh s pôvodnými hranicami honov. NPPC–VÚPOP (BPEJ), DMR 5.0, VM 3, C_UM-1."
     s.render("x")
 
 def c5a():
@@ -423,6 +425,8 @@ def vysledna():
     if nz: s.notes.append(summary.remnant_note())
     s.notes.append("Tabuľky: tabulky/VZFU_hony.csv, VZFU_bilancia_SZO.csv, VZFU_bilancia_druhov.csv.")
     s.source = "Vlastný návrh VZFU; podklady VM 3 (MÚSES), C_UM-1 až C_UM-5a, ZBGIS © ÚGKK SR, NPPC–VÚPOP."
+    if os.environ.get("KP_COMPLETE_VUPOP") == "1":
+        s.source = "Pracovný návrh s pôvodnými hranicami honov. VM 3, C_UM-1 až C_UM-5a, ZBGIS © ÚGKK SR, NPPC–VÚPOP."
     s.render("x")
 
 # ================================================================== copies with new numbers
@@ -443,8 +447,14 @@ MAPS = {"A3a": a3a, "A3b": a3b, "A5a": a5a, "A5b": a5b, "A6a": a6a, "A6b": a6b, 
         "C4a": lambda: a10("C_UM-4a", C, "C_UM_4a_ekologicke_a_krajinotvorne_pomery"), "C5a": c5a, "VYS": vysledna, "AG": geol}
 for k_ in COPIES: MAPS[k_] = (lambda kk: (lambda: copy(kk)))(k_)
 if __name__ == "__main__":
+    from partial_catalog import FRESH_VZFU_KEYS, automatic_partial
+
+    default_keys = FRESH_VZFU_KEYS if automatic_partial(WITHOUT_VUPOP) else MAPS.keys()
     failed = []
-    for a in (sys.argv[1:] or MAPS.keys()):
+    keys = sys.argv[1:] or default_keys
+    for index, a in enumerate(keys, 1):
+        if os.environ.get("MUSES_PROJECT_LAYOUTS") == "1":
+            print(f"[mapy] VZFU · {index}/{len(keys)} · {a}", flush=True)
         try:
             MAPS[a]()
         except Exception:

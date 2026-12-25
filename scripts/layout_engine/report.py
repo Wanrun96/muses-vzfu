@@ -121,6 +121,7 @@ def build_sheet_report(
         warnings=report_warnings(candidate, validation),
         invalid_overlaps=validation.invalid_overlaps,
     )
+    report["map_title"] = context.content.identity.title
     report["legend_font_size"] = (
         candidate.legend_font_size
         if candidate.legend_font_size is not None

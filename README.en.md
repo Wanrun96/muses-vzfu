@@ -1,5 +1,17 @@
 # Automated MÚSES and VZFU processing in QGIS – example for the Modra cadastral area
 
+## QGIS plugin
+
+**[Download the MÚSES a VZFU 0.3.0 plugin for QGIS (ZIP)](https://github.com/Wanrun96/muses-vzfu/raw/refs/heads/main/downloads/muses_vzfu.zip)** · [Slovak guide](downloads/navod.txt)
+
+1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select the downloaded ZIP without extracting it.
+2. Open **Plugins → MÚSES a VZFU**, choose **Nové územie…**, enter the site details and choose an output folder. The plugin creates the YAML configuration.
+3. Select **Celý výpočet** and click **Spustiť výpočet**. A full run requires QGIS with GRASS GIS and an internet connection.
+
+If VÚPOP is offline, the plugin can produce 29 of the 39 maps. It checks service availability every 10 minutes while QGIS is running and adds the remaining 10 maps automatically when VÚPOP returns.
+
+## About the project
+
 [Slovenčina](README.md) | English
 
 Automated processing of MÚSES (local territorial system of ecological stability) and VZFU (general principles of functional land arrangement) for land consolidation projects in Slovakia. Python scripts for QGIS download public data (ÚGKK, VÚPOP, ŠGÚDŠ, LPIS, OpenStreetMap) and produce 39 A3 map sheets, spatial layers and balance tables for any cadastral area in about an hour. The example covers the cadastral area of Modra. Outputs are a working draft that requires field survey and expert review.
@@ -50,6 +62,16 @@ The complete Modra map set is in [mapy/modra/](mapy/modra/). It contains 13 MÚS
 - Approximately 1 GB of free disk space per area.
 
 ## Running the workflow
+
+If the INSPIRE cadastral WFS is unreachable, the plugin first looks for verified inputs from another run for the same cadastral area in the same results folder. Otherwise it retrieves the boundaries automatically from the [ZBGIS archive](https://www.gku.sk/gku/produkty-sluzby/na-stiahnutie/zbgis.html) (GKÚ Bratislava, CC BY 4.0). The archive can be older. Check the boundary source and date in the plugin panel, in `data/hranica_zdroj.json` or in the final report. Deriving a project boundary also requires OpenStreetMap data.
+
+If VÚPOP is unreachable and there is no complete verified cache, processing continues automatically with 10 MÚSES and 19 VZFU sheets. The report lists the 10 omitted sheets. Other required services and input validation remain mandatory.
+
+Starting with version 0.3.0, the QGIS plugin enables **Automaticky pokračovať po obnovení služby** (resume automatically when service returns) by default. You can turn it off and back on for the selected folder. Pending jobs stay in your QGIS profile across restarts. While QGIS is running with the plugin enabled, it checks the service every 10 minutes, even with the panel closed.
+
+When VÚPOP returns, the plugin adds only the missing 3 MÚSES and 7 VZFU sheets. For other temporary outages, it reruns the failed download script and finishes the remaining steps you selected, reusing verified downloads where possible. It waits for you to save pending edits and may temporarily close and reopen the saved project for that site. It does not retry local errors.
+
+To add the sheets manually, choose **Otvoriť uložený výpočet… → Dopočítať 10 máp VÚPOP** or use `python-qgis run.py --site modra --complete-vupop`. All 29 original sheets, road routes and field boundaries are retained. The resulting 39-sheet project is a working draft. The original land-use assessment excluded LPIS and the ecological stability and common facilities assessments remain preliminary. See `sprava.md` for details. Use a full run to update the original proposal with the recovered data.
 
 Run the Modra example from the repository directory:
 

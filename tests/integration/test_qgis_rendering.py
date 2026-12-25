@@ -51,6 +51,32 @@ class SheetRenderingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.layout = require_qgis_site()
 
+    def test_slovakia_inset_renders_districts_and_marker_offline(self):
+        from qgis.PyQt.QtCore import QSize
+        from slovakia_overview import slovakia_inset
+
+        q = self.layout
+        inset = slovakia_inset(q.QgsPointXY(-322000, -1164000))
+        layers = inset["layers"]
+        self.assertEqual([layer.featureCount() for layer in layers], [1, 1, 79])
+        self.assertEqual([layer.providerType() for layer in layers], ["memory", "ogr", "ogr"])
+        settings = q.QgsMapSettings()
+        settings.setDestinationCrs(q.CRS)
+        settings.setExtent(inset["extent"])
+        settings.setOutputSize(QSize(600, 313))
+        settings.setOutputDpi(254)
+        settings.setLayers(layers)
+        job = q.QgsMapRendererSequentialJob(settings)
+        job.start()
+        job.waitForFinished()
+        self.assertFalse(job.errors())
+        image = job.renderedImage()
+        colors = [image.pixelColor(x, y).name()
+                  for y in range(0, image.height(), 2) for x in range(0, image.width(), 2)]
+        self.assertGreater(colors.count("#e2efee"), 10000)  # district interiors
+        self.assertGreater(colors.count("#284d60"), 100)  # national boundary
+        self.assertGreater(colors.count("#db241c"), 25)  # locator star
+
     def engine(self, directory):
         import common
         from layout_engine.engine import EngineSettings

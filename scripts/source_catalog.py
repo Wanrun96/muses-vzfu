@@ -1,5 +1,29 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """ArcGIS services shared by the downloader, importer and batch audit."""
+
+
+class ServiceUnavailable(RuntimeError):
+    """Transient transport failure, never an invalid query, payload or disk error."""
+
+
+VUPOP_UNAVAILABLE = 42
+WFS_UNAVAILABLE = 43
+DMR_UNAVAILABLE = 44
+WMS_UNAVAILABLE = 45
+OSM_UNAVAILABLE = 46
+GEOLOGY_UNAVAILABLE = 47
+NETWORK_UNAVAILABLE = 48
+DVRM05_URL = "https://www.skgeodesy.sk/files/gku/produkty-sluzby/na-stiahnutie/slovakia_etrs89h_to_baltic1957.zip"
+DVRM05_PROJ_URL = "https://cdn.proj.org/sk_gku_Slovakia_ETRS89h_to_Baltic1957.tif"
+
+
+def stop_for_service(code, message, cause):
+    """Preserve diagnostics for the log and signal the affected service to the runner."""
+    print(cause, flush=True)
+    print(message, flush=True)
+    raise SystemExit(code) from cause
+
+
 V = "https://portal.vupop.sk/arcgis/rest/services/"
 G = "https://ags.geology.sk/arcgis/rest/services/"
 jobs = [
@@ -33,3 +57,17 @@ def read_collection(path):
         if not isinstance(feature, dict) or not feature.get("geometry"):
             raise ValueError(f"{path.name}: missing geometry")
     return data["features"]
+
+
+def distinct_lines(features):
+    """Keep distinct source IDs, attributes and shapes even for coincident lines."""
+    import json
+
+    seen = set()
+    result = []
+    for feature in features:
+        key = json.dumps(feature, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        if key not in seen:
+            result.append(feature)
+            seen.add(key)
+    return result

@@ -6,7 +6,7 @@
 #   small "a"-shaped sign with a tail -> lúky a pasienky (ring with a tail: hole + elongated bbox)
 #   solid black blocks (houses)       -> zastavané (settlement, yards)
 # density surfaces (10 m grid) are thresholded, cleaned morphologically and polygonised; wide areas densely covered by
-# hachures or lettering are class 4 "unreadable"; the rest of the obvod is arable (blank parcels). Result is a raster mask `data/raster/hist_*.tif` and polygons used by build_hist.py.
+# hachures or lettering are class 4 "unreadable". Class 0 means no sign detected.
 import os, sys, json
 import numpy as np
 from PIL import Image
@@ -17,7 +17,8 @@ from raster_io import save_classes
 sys.path.insert(0, os.path.dirname(__file__))
 from site_cfg import ROOT, RAW, RAST, BBOX, cfg
 X0, Y0, X1, Y1 = BBOX
-im = np.array(Image.open(os.path.join(RAW, "img", "hm3.jpg")).convert("L")).astype(np.uint8)
+with Image.open(os.path.join(RAW, "img", "hm3.jpg")) as source:
+    im = np.asarray(source.convert("L"), dtype=np.uint8)
 H, W = im.shape; PX = (X1 - X0) / W
 dark = im < 160
 lab, n = ndi.label(dark, structure=np.ones((3, 3)))
@@ -97,15 +98,21 @@ dens_dark = ndi.uniform_filter(dark.astype(np.float32), size=win)[::cell, ::cell
 unread = np.zeros(cls.shape, bool); unread[:dens_dark.shape[0], :dens_dark.shape[1]] = dens_dark > U_THR
 unread = ndi.binary_opening(unread, ndi.generate_binary_structure(2, 1), iterations=max(1, int(round(U_OPEN_M / (PX * cell)))))
 cls[unread & (cls == 0)] = 4
-print("unreadable share of the sheet %.2f (threshold %.2f, opening %d m)" % (unread.mean(), U_THR, U_OPEN_M))
+print("History scan: %.1f %% dark pixels (<160), %.1f %% in densely hatched areas "
+      "(threshold %.2f, opening %d m, whole sheet including margins)" %
+      (100 * dark.mean(), 100 * unread.mean(), U_THR, U_OPEN_M))
 srs = osr.SpatialReference(); srs.ImportFromEPSG(5514)
 out = os.path.join(RAST, "hist_trieda.tif")
 save_classes(out, cls, (X0, PX * cell, 0, Y1, 0, -PX * cell), srs.ExportToWkt())
-json.dump({"circles": circles, "coniferous": coniferous, "signs": signs, "houses": houses}, open(os.path.join(RAST, "hist_znacky.json"), "w"))
+with open(os.path.join(RAST, "hist_znacky.json"), "w", encoding="utf-8") as file:
+    json.dump({"circles": circles, "coniferous": coniferous, "signs": signs, "houses": houses}, file)
 # overlay for visual control
 rgb = np.stack([im] * 3, -1).copy()
 up = lambda m: np.kron(m, np.ones((cell, cell), bool))[:H, :W]
-for m, col in ((up(cls == 1), (40, 140, 40)), (up(cls == 2), (200, 200, 60)), (up(cls == 3), (200, 60, 60)), (up(cls == 4), (200, 80, 200))):
-    rgb[m] = (0.55 * rgb[m] + 0.45 * np.array(col)).astype(np.uint8)
+# Keep the underlying hachures visible for inspection. This tint only affects the preview.
+for code, col in enumerate(((40, 140, 40), (200, 200, 60), (200, 60, 60), (200, 80, 200)), start=1):
+    m = up(cls == code)
+    opacity = 0.15 if code == 4 else 0.45
+    rgb[m] = ((1 - opacity) * rgb[m] + opacity * np.array(col)).astype(np.uint8)
 Image.fromarray(rgb).resize((1600, int(1600 * H / W))).save(os.path.join(RAW, "img", "hist_kontrola.png"))
 print("saved", out)

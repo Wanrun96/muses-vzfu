@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Chránené územia z OSM do wms-ps_ProtectedSite.geojson v S-JTSK.
 import json
+from pathlib import Path
 from common import *
+from fetch import save_bytes
 from osm_geometry import osm_area
-d = json.load(open(os.path.join(RAW, "osm_protected.json"), encoding="utf8"))["elements"]
+d = json.loads((Path(RAW) / "osm_protected.json").read_bytes())["elements"]
 tr = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), CRS, QgsProject.instance())
 out = {"type": "FeatureCollection", "features": []}
 for e in d:
@@ -19,4 +21,7 @@ for e in d:
                             "geometry": json.loads(g.asJson())})
     print(name, title, round(g.area() / 1e4, 1))
 out["crs"] = {"type": "name", "properties": {"name": "EPSG:5514"}}
-json.dump(out, open(os.path.join(RAW, "wms-ps_ProtectedSite.geojson"), "w", encoding="utf8"))
+target = Path(RAW) / "wms-ps_ProtectedSite.geojson"
+content = json.dumps(out).encode("utf-8")
+if not target.is_file() or target.read_bytes() != content:
+    save_bytes(target, content)

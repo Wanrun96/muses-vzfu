@@ -1,6 +1,18 @@
 ![CI](https://github.com/Wanrun96/muses-vzfu/actions/workflows/ci.yml/badge.svg)
 # Automatizované spracovanie MÚSES a VZFU v QGIS – ukážka pre k. ú. Modra
 
+## Doplnok pre QGIS
+
+**[Stiahnuť doplnok MÚSES a VZFU 0.3.0 pre QGIS (ZIP)](https://github.com/Wanrun96/muses-vzfu/raw/refs/heads/main/downloads/muses_vzfu.zip)** · [Návod](downloads/navod.txt)
+
+1. V QGIS otvorte **Doplnky → Spravovať a inštalovať doplnky → Inštalovať zo ZIP** a vyberte stiahnutý súbor bez rozbalenia.
+2. V menu **Doplnky → MÚSES a VZFU** vyberte **Nové územie…**, zadajte údaje a zvoľte priečinok výsledkov. Súbor YAML vytvorí doplnok.
+3. Vyberte **Celý výpočet** a kliknite na **Spustiť výpočet**. Na celý výpočet potrebujete QGIS s GRASS GIS a internetové pripojenie.
+
+Pri výpadku VÚPOP môže doplnok pripraviť 29 z 39 máp. Po obnovení služby automaticky doplní zvyšných 10. Dostupnosť služieb kontroluje každých 10 minút, kým je QGIS spustený.
+
+## O projekte
+
 English summary. Automated processing of MÚSES (local territorial system of ecological stability) and VZFU (general principles of functional land arrangement) for land consolidation projects in Slovakia. Python scripts for QGIS download public data (ÚGKK, VÚPOP, ŠGÚDŠ, LPIS, OpenStreetMap) and produce 39 A3 map sheets, spatial layers and balance tables for any cadastral area in about an hour. The example covers the cadastral area of Modra. Outputs are a working draft that requires field survey and expert review.
 
 Slovenčina | [English](README.en.md)
@@ -158,7 +170,19 @@ Pri každej zmene kódu sa automaticky spúšťajú kontroly (workflow `CI`): sy
 
 ### Kontrola a spracovanie viacerých území
 
-Chýbajúca odpoveď povinnej služby zastaví nadväzujúce kroky. Pri exporte sa kontroluje každý nový PDF, náhľad PNG a správa o rozložení. Pred prepočtom návrhu vznikne záloha v `backups/`. Postup pre [kontrolu 71 území a experimentálny doplnok QGIS](docs/terrain-verification.md) opisuje aj obnovu spracovania a posudzovanie variantov.
+Pri výpadku katastrálnej služby INSPIRE WFS skúsi doplnok obnoviť overené podklady z iného výpočtu toho istého územia v rovnakom priečinku výsledkov. Ak ich nenájde, automaticky načíta hranice z [archívu ZBGIS](https://www.gku.sk/gku/produkty-sluzby/na-stiahnutie/zbgis.html) (GKÚ Bratislava, CC BY 4.0). Archív môže byť starší. Zdroj a dátum hranice nájdete v paneli, v súbore `data/hranica_zdroj.json` a po dokončení v správe. Na odvodenie obvodu treba aj údaje OpenStreetMap.
+
+Pri výpadku služby VÚPOP a neúplných overených lokálnych údajoch pokračuje výpočet automaticky s 29 mapami (10 MÚSES a 19 VZFU). Správa uvádza dôvody vynechania ďalších 10 listov.
+
+Od verzie 0.3.0 je v doplnku QGIS predvolene zapnutá voľba **Automaticky pokračovať po obnovení služby**. Pre vybraný priečinok ju môžete vypnúť a znova zapnúť. Čakajúce úlohy sa ukladajú v profile QGIS a zostanú tam aj po reštarte. Kým je QGIS spustený a doplnok zapnutý, každých 10 minút overí dostupnosť služby. Panel môžete zavrieť.
+
+Po obnovení VÚPOP pribudnú len chýbajúce 3 listy MÚSES a 7 listov VZFU. Pri inom dočasnom výpadku doplnok zopakuje skript, ktorý nedokončil sťahovanie, a vykoná zostávajúce zvolené kroky. Ak môže overiť už stiahnuté údaje, použije ich znova. Pri neuložených zmenách počká. Uložený projekt daného územia môže dočasne zatvoriť a znova otvoriť. Pri miestnej chybe výpočet automaticky neopakuje.
+
+Ak chcete mapy doplniť ručne, použite **Otvoriť uložený výpočet… → Dopočítať 10 máp VÚPOP** alebo `python-qgis run.py --site modra --complete-vupop`.
+
+Pri doplnení zostanú pôvodné mapy, hranice honov a trasy ciest nezmenené. Všetkých 39 listov je v jednom pracovnom projekte. Pôvodný návrh vznikol bez LPIS a bilancie SZO a KES zostávajú predbežné. Rozsah zmien nájdete v `sprava.md`. Ak chcete zosúladiť aj pôvodný návrh s novými podkladmi, zvoľte **Celý výpočet**.
+
+Pri exporte sa kontroluje každý nový PDF, náhľad PNG a správa o rozložení. Pred prepočtom návrhu vznikne záloha v `backups/`. Postup pre [kontrolu 71 území a experimentálny doplnok QGIS](docs/terrain-verification.md) opisuje aj obnovu spracovania a posudzovanie variantov.
 
 ### Pravidlá návrhu
 

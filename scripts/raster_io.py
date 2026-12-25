@@ -3,9 +3,26 @@
 import math
 import os
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 from osgeo import gdal, ogr
+
+
+def portable_history_vrt(vrt, scan):
+    """Keep the one source mosaic addressable after a project folder is copied."""
+    path = Path(vrt)
+    tree = ElementTree.parse(path)
+    refs = tree.findall(".//SourceFilename")
+    if not refs or not Path(scan).is_file():
+        raise ValueError("Chýba zdroj historickej mapy.")
+    relative = Path(os.path.relpath(scan, path.parent)).as_posix()
+    for ref in refs:
+        ref.set("relativeToVRT", "1")
+        ref.text = relative
+    temp = path.with_suffix(".vrt.tmp")
+    tree.write(temp, encoding="utf-8")
+    temp.replace(path)
 
 
 def check_history_grid(src, gpkg):
