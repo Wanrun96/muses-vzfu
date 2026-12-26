@@ -20,7 +20,7 @@ class HistoricalCoverageTests(unittest.TestCase):
         if importlib.util.find_spec("qgis") is None:
             raise unittest.SkipTest("PyQGIS is not available")
 
-    def classify(self, row, trace=None):
+    def classify(self, row, trace=None, edits=()):
         import numpy as np
         from osgeo import ogr, osr
         with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
@@ -48,6 +48,18 @@ class HistoricalCoverageTests(unittest.TestCase):
                     f.SetGeometry(ogr.CreateGeometryFromWkt(f"POLYGON (({x} 0,{x} 100,{y} 100,{y} 0,{x} 0))"))
                     self.assertEqual(layer.CreateFeature(f), 0)
             f = layer = db = None
+            if edits:
+                db = ogr.GetDriverByName("GPKG").CreateDataSource(str(root / "data/hist_overene.gpkg"))
+                layer = db.CreateLayer("hist_overene", crs, ogr.wkbPolygon)
+                for key in ["kat", "zdroj"]:
+                    layer.CreateField(ogr.FieldDefn(key, ogr.OFTString))
+                for x, y, category, source in edits:
+                    f = ogr.Feature(layer.GetLayerDefn())
+                    f.SetField("kat", category)
+                    f.SetField("zdroj", source)
+                    f.SetGeometry(ogr.CreateGeometryFromWkt(f"POLYGON (({x} 0,{x} 100,{y} 100,{y} 0,{x} 0))"))
+                    self.assertEqual(layer.CreateFeature(f), 0)
+                f = layer = db = None
             grid = np.tile(np.array(row, dtype=np.uint8), (10, 1))
             save_classes(raster / "hist_trieda.tif", grid, (0, 10, 0, 100, 0, -10), crs.ExportToWkt())
             # Use a worker process so QGIS releases its GeoPackage connection pool on Windows.
@@ -86,3 +98,18 @@ class HistoricalCoverageTests(unittest.TestCase):
         self.assertTrue(qa["comparison_supported"])
         self.assertEqual(rows["vody, mokrade"]["1876 – 1884 (ha)"], "0.1")
         self.assertEqual(rows["les, NDV"]["zmena (ha)"], "0.9")
+
+    def test_sourced_manual_polygons_override_the_grid_only_where_drawn(self):
+        edits = [(0, 25, "les", "archív A"), (25, 50, "lúky a pasienky", "archív B")]
+        qa, rows = self.classify([4] * 10, edits=edits)
+        self.assertAlmostEqual(qa["unknown_percent"], 50)
+        self.assertAlmostEqual(qa["reviewed_ha"], .5)
+        self.assertEqual(qa["reviewed_features"][0]["source"], "archív A")
+        self.assertEqual(qa["areas_ha"]["les"], .25)
+        self.assertFalse(qa["comparison_supported"])
+        self.assertEqual(rows["les, NDV"]["zmena (ha)"], "")
+
+    def test_overlapping_edits_are_rejected(self):
+        edits = [(0, 50, "les", "archív A"), (40, 90, "orná pôda", "archív B")]
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.classify([4] * 10, edits=edits)

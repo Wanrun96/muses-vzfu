@@ -1,4 +1,4 @@
-MÚSES a VZFU 0.3.0 pre QGIS
+MÚSES a VZFU 0.3.1 pre QGIS
 
 Inštalácia
 1. Použite QGIS s GRASS GIS. Doplnok bol overený v QGIS 4.2.3 pre Windows.
@@ -67,3 +67,6 @@ V súbore sprava.md sú uvedené plochy aj objekty na odborné overenie.
 Pri prenose pracovného projektu skopírujte celý priečinok územia vrátane
 údajov. Ak chcete pokračovať, vyberte Otvoriť uložený výpočet…
 Výstupy sú pracovným návrhom a vyžadujú odbornú a terénnu kontrolu.
+
+Kontrola B_UM-7
+Fialová označuje neurčené využitie. Tabuľka neuvádza zmeny za celý obvod pri neúplných údajoch. Overené polygóny možno uložiť do data/hist_overene.gpkg. Postup je v docs/history-review.md v repozitári.

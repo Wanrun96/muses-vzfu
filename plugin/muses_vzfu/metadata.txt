@@ -2,7 +2,7 @@
 name=MÚSES a VZFU
 description=Výpočet, kontrola a posúdenie prvkov MÚSES a VZFU v katastrálnom území.
 about=Zadajte údaje o území a vyberte výstupný priečinok. Doplnok obsahuje výpočtové skripty a pripraví projekt QGIS s mapami. Na celý výpočet potrebujete QGIS s GRASS GIS a internetové pripojenie.
-version=0.3.0
+version=0.3.1
 icon=logo.svg
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99

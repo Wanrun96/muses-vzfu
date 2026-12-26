@@ -8,6 +8,7 @@ import csv, glob, json, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from hon_summary import summarize_hony  # noqa: E402
+from history_map import unknown_class  # noqa: E402
 
 T = os.path.join(ROOT, "work", "_tests")
 
@@ -66,10 +67,14 @@ for sj in sorted(glob.glob(os.path.join(T, "t_*", "stats.json"))):
         hs = {r[0]: r for r in h[1:]}
         if "Spolu" in hs:
             d["hist_cover_%"] = round(100 * (num(hs["Spolu"][1]) or 0) / P, 1)
-        d["hist_orna_ha"] = num(hs.get("orná pôda", [0, 0])[1])
-        d["hist_les_ha"] = num(hs.get("les, NDV", [0, 0])[1])
-        if "nerozpoznané (III. VM nečitateľná)" in hs:
-            d["hist_nerozp_%"] = round(100 * (num(hs["nerozpoznané (III. VM nečitateľná)"][1]) or 0) / P, 1)
+        d["hist_orna_ha"] = num(hs["orná pôda"][1]) if "orná pôda" in hs else None
+        d["hist_les_ha"] = num(hs["les, NDV"][1]) if "les, NDV" in hs else None
+        # Spolu also includes unresolved land. Use the percentage column
+        # directly so rounded hectare totals cannot hide tiny unknown areas.
+        unknown = [num(row[2]) for name, row in hs.items() if unknown_class(name)]
+        if unknown and all(value is not None for value in unknown):
+            d["hist_nerozp_%"] = round(sum(unknown), 1)
+            d["hist_interpreted_%"] = round(100 - sum(unknown), 1)
     tpk = rows(site, "A_UM5a_TPK_vymery.csv")
     if tpk:
         d["tpk_cover_%"] = round(100 * col_sum(tpk, 1) / P, 1)
@@ -124,8 +129,8 @@ flag("VM1 'ostatné plochy' > 15 %", lambda d: g(d, "ostatne_%") > 15)
 flag("TPK cover < 90 % of obvod", lambda d: "tpk_cover_%" in d and d["tpk_cover_%"] < 90)
 flag("TPK cover > 101 %", lambda d: g(d, "tpk_cover_%") > 101)
 flag("hony and remnants > obvod", lambda d: g(d, "hony_ha") + g(d, "remnants_ha") > 1.01 * g(d, "obvod_ha"))
-flag("historical map covers < 60 % of obvod", lambda d: "hist_cover_%" in d and d["hist_cover_%"] < 60)
-flag("historical arable = 0", lambda d: "hist_orna_ha" in d and not d["hist_orna_ha"])
+flag("historical map covers < 60 % of obvod", lambda d: d.get("hist_interpreted_%", d.get("hist_cover_%", 100)) < 60)
+flag("historical arable = 0", lambda d: d.get("hist_orna_ha") == 0)
 flag("KES proposed < current", lambda d: "kes_new" in d and d["kes_new"] < d["kes_cur"])
 flag("no biocentre (MBc/RBc/NRBc)", lambda d: "n_MBc" in d and g(d, "n_MBc") + g(d, "n_RBc") + g(d, "n_NRBc") == 0)
 flag("forest > 60 % but no RBc/NRBc/RBk", lambda d: g(d, "les_%") > 60 and g(d, "n_RBc") + g(d, "n_NRBc") + g(d, "n_RBk") == 0)

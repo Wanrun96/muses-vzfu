@@ -28,6 +28,7 @@ from osgeo import gdal
 # common initialises QGIS and the processing framework; it must be imported before qgis.core / processing.
 from common import GPKG, RAST, TAB, ZBGIS_GPKG, bpv_offset, cfg, gpkg_layer, save
 from raster_io import clip_to_boundary
+from history_map import meadow_note
 from build_helpers import add_feature, geometry_parts, memory_layer, union_geometries, write_semicolon_csv
 from build_helpers import difference_or_self, intersection_area
 from szo_balance import Coverage
@@ -885,12 +886,12 @@ def arable_hon_function(tpk, slope_share, landslide_share, historic_meadow_share
         return "orná pôda", "orná pôda – TPK O1 (najprodukčnejšia) sa ponecháva"
     if tpk and tpk.startswith("T"):
         return "TTP", ("zatrávnenie: prevládajúca TPK %s – pôdy určené pre trvalé trávne porasty (zásada VZFU); "
-                       "%d %% honu na svahoch > 12°, %d %% na zosuvoch, B_UM-7: %d %% historických lúk") % (
-            tpk, round(100 * slope_share), round(100 * landslide_share), round(100 * historic_meadow_share))
+                       "%d %% honu na svahoch > 12°, %d %% na zosuvoch. %s") % (
+            tpk, round(100 * slope_share), round(100 * landslide_share), meadow_note(historic_meadow_share))
     if slope_share >= TTP_SVAH or landslide_share >= TTP_ZOSUV:
-        return "TTP", ("zatrávnenie: %d %% honu na svahoch > 12°, %d %% na zosuvoch; TPK %s, B_UM-7: %d %% historických "
-                       "lúk – trvalý porast chráni pôdu pred eróziou") % (
-            round(100 * slope_share), round(100 * landslide_share), tpk, round(100 * historic_meadow_share))
+        return "TTP", ("zatrávnenie: %d %% honu na svahoch > 12°, %d %% na zosuvoch; TPK %s. "
+                       "Trvalý porast chráni pôdu pred eróziou. %s") % (
+            round(100 * slope_share), round(100 * landslide_share), tpk, meadow_note(historic_meadow_share))
     return "orná pôda", ("orná pôda s protieróznou organizáciou (OP 5): vrstevnicové obrábanie, pásové striedanie plodín; "
                          "TPK %s, %d %% na svahoch > 12°") % (tpk, round(100 * slope_share))
 

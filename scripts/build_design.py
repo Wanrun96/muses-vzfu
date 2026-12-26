@@ -29,6 +29,7 @@ from build_helpers import difference_or_self
 from site_cfg import WITHOUT_VUPOP
 import windbreaks
 from mspa import CORE, mspa
+from muses_records import centre_code
 from wind_chart import bearings, write_report
 
 import processing
@@ -326,9 +327,9 @@ def forest_complex_settings(largest_patch, ruses_abbr):
 
 
 def add_forest_complex(biocorridors, patch, settings, ruses_abbr):
-    """The forest complex as a terrestrial biocorridor; its length is the long side of the patch."""
-    default_state = ("regionálny biokoridor terestrický (%s) – existujúci, funkčný; trasa v obvode orientačná"
-                     % ruses_abbr)
+    """Keep the original VM 3 storage, including the patch axis for regional biocentres."""
+    kind = "lesné biocentrum" if centre_code(settings["kod"]) else "terestrický biokoridor"
+    default_state = f"{kind} – vymedzenie a funkčnosť overiť podľa {ruses_abbr} a v teréne"
     state = settings.get("stav", default_state)
     add_feature(biocorridors, patch, [settings["kod"], settings["nazov"], state,
                                       longest_side(patch), None, patch.area() / 1e4])
@@ -1008,8 +1009,12 @@ def balance_rows(biocentres, biocorridors, ip, measures):
         rows.append([element["kod"], "biocentrum – " + element["nazov"], element["stav"], "",
                      round(element["vymera_ha"], 2), ""])
     for element in biocorridors.getFeatures():
-        rows.append([element["kod"], "biokoridor – " + element["nazov"], element["stav"],
-                     round(element["dlzka_m"] or 0), round(element["vymera_ha"], 2), ""])
+        # A configured RBc (e.g. Modra) has an area, not a watercourse length.
+        is_centre = centre_code(element["kod"])
+        kind = "biocentrum" if is_centre else "biokoridor"
+        length = "" if is_centre else round(element["dlzka_m"] or 0)
+        rows.append([element["kod"], kind + " – " + element["nazov"], element["stav"],
+                     length, round(element["vymera_ha"], 2), ""])
     for element in ip.getFeatures():
         rows.append([element["kod"], element["typ"], element["stav"], round(element["dlzka_m"]),
                      round(element["vymera_ha"], 3), ""])

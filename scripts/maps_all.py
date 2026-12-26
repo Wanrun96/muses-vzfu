@@ -5,7 +5,9 @@
 #   texty.poznamky.<sheet>: [lines with {placeholders}], texty.zdroje.<sheet>: "...", texty.legenda.<key>: "..."
 import os
 import sys, csv, json
+from contextlib import nullcontext
 from layout import *
+import history_map
 import windbreaks
 from common import GPKG, processing
 from build_helpers import clipped_polygons
@@ -419,65 +421,77 @@ def bum6():
 def bum7():
     s = Sheet("B_UM-7", "Historické využitie pozemkov (1876 – 1884)")
     add_obvod(s)
-    msk = vlayer("obvod", "maska")
-    msk.setRenderer(QgsInvertedPolygonRenderer(QgsSingleSymbolRenderer(fill_sym("#ffffff", "#ffffff", 0, 190)))); s.add(msk, False)
+    scan = os.path.join(RAW, "img", "hm3.jpg")
+    local_scan = WITHOUT_VUPOP or os.path.isfile(scan)
+    if not local_scan:
+        msk = vlayer("obvod", "maska")
+        msk.setRenderer(QgsInvertedPolygonRenderer(QgsSingleSymbolRenderer(fill_sym("#ffffff", "#ffffff", 0, 190))))
+        s.add(msk, False)
     les = vlayer("vm1", "Súčasné lesy a nelesná drevinová vegetácia (NDV)", "kod IN (5,6,7)")
-    single(les, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#004d00", "outline_width": "0.3"})); s.add(les)
+    single(les, QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": "#004d00", "outline_width": "0.3"}))
+    add_if(s, les)
     hv = vlayer("hist_vyuzitie", "Využitie pozemkov 1876 – 1884 (interpretácia III. VM)")
-    a = {}
-    for f in hv.getFeatures(): a[f["kat"]] = a.get(f["kat"], 0) + f["vymera_ha"]
-    # Older projects include a longer explanation in the category name.
-    unknown_key = next((k for k in a if k.startswith("nerozpoznané")), "nerozpoznané")
-    unknown = a.get(unknown_key, 0)
-    unknown_pct = 100 * unknown / sum(a.values())
+    a = area_by(hv, "kat")
+    unknown, unknown_pct = history_map.coverage(a)
     incomplete = unknown * 1e4 > 1   # 1 m² partition tolerance in build_hist.py
-    categorized(hv, "kat", [(k, "%s (%s ha)" % (l, ha(a.get(k, 0))), sy) for k, l, sy in [
-        ("les", "les podľa značiek listnatých a ihličnatých stromov", fill_sym("#5f9e55", "#2f5e2a", 0.15, 190)),
-        ("lúky a pasienky", "lúky a pasienky (plochy so značkami trávnych porastov)", fill_sym("#b5de7a", "#5a8a2a", 0.15, 170)),
-        ("orná pôda", "orná pôda (odhad zo zvyšnej plochy bez značiek)", fill_sym("#f7e59a", "#8a8a8a", 0.15, 170)),
+    qa_path = os.path.join(TAB, "history_qa.json")
+    manual = False
+    if os.path.isfile(qa_path):
+        with open(qa_path, encoding="utf-8") as file:
+            manual = bool(json.load(file).get("reviewed_features"))
+    styles = [
+        ("les", "les" if manual else "les podľa mapových značiek", fill_sym("#5f9e55", "#2f5e2a", 0.15, 190)),
+        ("lúky a pasienky", "lúky a pasienky" if manual else "lúky a pasienky podľa značiek", fill_sym("#b5de7a", "#5a8a2a", 0.15, 170)),
+        ("orná pôda", "orná pôda" if manual else "orná pôda (odhad bez značiek)", fill_sym("#f7e59a", "#8a8a8a", 0.15, 170)),
         ("zastavané plochy (domy, dvory)", LEG("hist_zastavane", "zastavané plochy (domy, dvory)"), fill_sym("#b78d7f", "#5a3a2a", 0.3, 230)),
         ("vodné toky", LEG("hist_toky", "vodné toky"), fill_sym("#2b7bd6", "#2b7bd6", 0.1, 230)),
-        (unknown_key, "nerozpoznané využitie", fill_sym("#84509b", "#7a4a8a", 0.15, 48))] if a.get(k, 0) > 0])
+    ]
+    for key in a:
+        if history_map.unknown_class(key):
+            styles.append((key, "neurčené využitie", fill_sym("#84509b", "#7a4a8a", 0.15, 64)))
+    categorized(hv, "kat", [(k, f"{name} ({history_map.amount(a[k])} ha)", sym)
+                             for k, name, sym in styles if a.get(k, 0) > 0])
     label(hv, "if($area > 400000 AND kat NOT LIKE 'nerozpoznané%', kat, '')", 7, "#333333", True, italic=True)
     s.add(hv)
     title = "Podklad: III. vojenské mapovanie (1876 – 1884), v sivej škále"
-    if WITHOUT_VUPOP or os.path.isfile(os.path.join(RAW, "img", "hm3.jpg")):
+    if local_scan:
         # Display the same scan that was interpreted, even in a full calculation.
         vrt = os.path.join(RAST, "hist_podklad.vrt")
         x0, y0, x1, y1 = BBOX
-        image = gdal.Translate(vrt, os.path.join(RAW, "img", "hm3.jpg"), format="VRT",
+        image = gdal.Translate(vrt, scan, format="VRT",
                                outputBounds=[x0, y1, x1, y0], outputSRS="EPSG:5514")
         if image is None:
             raise RuntimeError("Cannot georeference historical mosaic")
         image = None
-        portable_history_vrt(vrt, os.path.join(RAW, "img", "hm3.jpg"))
-        h = QgsRasterLayer(vrt, title)
-        if not h.isValid():
-            raise ValueError("Invalid history backdrop")
-    else:
-        h = wms("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1", title)
-    if h.isValid():
-        hs = QgsHueSaturationFilter(); hs.setGrayscaleMode(QgsHueSaturationFilter.GrayscaleLuminosity); h.pipe().set(hs)
-        h.renderer().setOpacity(0.42 if unknown_pct > 50 else 0.75)
-    s.add(h)
+        portable_history_vrt(vrt, scan)
     if incomplete:
-        s.notes = [
-            "Využitie pôdy sa nepodarilo určiť na %s ha (%s %% obvodu)." % (ha(unknown), ha(unknown_pct)),
-            "Zmeny výmer za celý obvod nemožno spoľahlivo vyčísliť.",
-            "Šrafy reliéfu a nápisy sťažujú čítanie značiek.",
-            "Rozpoznané plochy sú orientačné. Treba ich overiť na origináli.",
-            "Zelený obrys znázorňuje dnešné lesy a NDV.",
-        ]
+        s.notes = history_map.incomplete_notes(unknown, unknown_pct, les.featureCount() > 0)
     else:
         cur = vm1_areas()
-        s.notes = NOTE("B_UM-7", [
+        notes = [
             "Využitie pôdy je odhadnuté podľa značiek III. vojenského mapovania.",
-            "Rozpoznané plochy treba overiť na origináli.",
-            "Zelený obrys znázorňuje dnešné lesy a NDV."],
+            "Rozpoznané plochy treba overiť na origináli."]
+        if les.featureCount() > 0:
+            notes.append("Zelený obrys označuje dnešné lesy a NDV.")
+        s.notes = NOTE("B_UM-7", notes,
             orna=ha(a.get("orná pôda", 0)), les=ha(a.get("les", 0)), orna_dnes="%.0f" % cur.get(1, 0),
             les_dnes="%.0f" % sum(cur.get(k_, 0) for k_ in (5, 6, 7)), necit=ha(unknown))
-    s.source = SRC("B_UM-7", "III. vojenské mapovanie © ÚGKK SR (WMS hm_III_vm), vlastná interpretácia; ZBGIS (súčasný stav).")
-    s.render("B_UM_7_historicke_vyuzitie")
+    if manual:
+        s.notes = [*s.notes, "Ručné opravy a ich zdroje sú v hist_overene.gpkg."]
+    s.source = SRC("B_UM-7", "III. vojenské mapovanie © ÚGKK SR (WMS hm_III_vm), vlastná interpretácia a ZBGIS (súčasný stav).")
+    with (history_map.masked_backdrop(vrt, GPKG) if local_scan else nullcontext((None, None))) as (view, alpha):
+        h = (QgsRasterLayer(view, title) if local_scan else
+             wms("https://zbgisws.skgeodesy.sk/hm_III_vm/service.svc/get", "1", title))
+        if not h.isValid():
+            raise ValueError("Invalid history backdrop")
+        if alpha:
+            h.renderer().setAlphaBand(alpha)
+        hs = QgsHueSaturationFilter()
+        hs.setGrayscaleMode(QgsHueSaturationFilter.GrayscaleLuminosity)
+        h.pipe().set(hs)
+        h.renderer().setOpacity(0.42 if unknown_pct > 50 else 0.75)
+        s.add(h)
+        s.render("B_UM_7_historicke_vyuzitie")
 
 # ------------------------------------------------------------------ VM1
 def vm1_raster(op=1.0):

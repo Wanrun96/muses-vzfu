@@ -9,6 +9,7 @@ from osgeo import gdal, ogr
 from common import *
 from build_helpers import add_feature, intersection_area, layer_geometry, union_geometries, validate_partition
 from raster_io import check_history_grid
+from history_review import reviewed_areas
 
 obv = QgsGeometry.unaryUnion([f.geometry() for f in gpkg_layer("obvod").getFeatures()]).makeValid()
 ds = gdal.Open(os.path.join(RAST, "hist_trieda.tif")); b = ds.GetRasterBand(1)
@@ -56,6 +57,10 @@ def add(kat, g):
         return
     add_feature(hv, g, [kat, g.area() / 1e4])
     done = g if done.isEmpty() else done.combine(g).makeValid()
+# Explicit interpretations take precedence. Keep them separate from today's VM 1.
+reviewed, trace = reviewed_areas(os.path.join(ROOT, "data"), obv)
+for category, footprint in reviewed.items():
+    add(category, footprint)
 add("vodné toky", bv)
 add("zastavané plochy (domy, dvory)", zast)
 add("les", les)
@@ -86,7 +91,13 @@ hist_total = sum(hist.values())
 unknown_pct = 100 * hist[NEROZP] / hist_total
 comparable = hist[NEROZP] * 1e4 <= qa["tolerance_m2"]
 qa.update(hatched_ha=hatched_m2 / 1e4, unknown_ha=hist[NEROZP], unknown_percent=unknown_pct,
-          arable_by_remainder=not mostly_unreadable, comparison_supported=comparable)
+          arable_by_remainder=not mostly_unreadable, comparison_supported=comparable,
+          review_required=not comparable, areas_ha=A)
+if trace:
+    qa["reviewed_features"] = trace
+    qa["reviewed_ha"] = sum(item["area_m2"] for item in trace) / 1e4
+    qa["arable_by_remainder"] = A.get("orná pôda", 0) > sum(
+        item["area_m2"] for item in trace if item["category"] == "orná pôda") / 1e4 + .0001
 with open(qa_path, "w", encoding="utf-8") as fh:
     json.dump(qa, fh, indent=2)
 warning = ""
@@ -106,10 +117,15 @@ with open(os.path.join(TAB, "B_UM7_historicke_vs_sucasne.csv"), "w", newline="",
         note = ""
         if k == NEROZP:
             note = warning
-        elif k == "orná pôda" and past:
+        elif k == "orná pôda" and past and qa["arable_by_remainder"]:
             note = "Odhad zo zvyšnej plochy bez značiek."
         elif not comparable:
             note = "Iba rozpoznaná plocha, overiť na origináli." if past else "Historický údaj chýba."
+        manual_key = {"les, NDV": "les", "lúky, pasienky, TTP": "lúky a pasienky",
+                      "vody, mokrade": "vodné toky", "ostatné (zastavané, cesty, sady)": "zastavané plochy (domy, dvory)"}.get(k, k)
+        if manual_key in reviewed:
+            note = (note + " Ručne vymedzené plochy v ha " + fnum(reviewed[manual_key].area()/1e4, 2)
+                    + ". Zdroje sú v history_qa.json.").strip()
         w.writerow([k, *old, *now, change, note])
     w.writerow(["Spolu", round(hist_total, 1), 100.0, round(tot, 1), 100.0,
                 round(tot - hist_total, 1) if comparable else "", warning])

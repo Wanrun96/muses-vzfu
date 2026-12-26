@@ -2,7 +2,7 @@
 
 ## QGIS plugin
 
-**[Download the MÚSES a VZFU 0.3.0 plugin for QGIS (ZIP)](https://github.com/Wanrun96/muses-vzfu/raw/refs/heads/main/downloads/muses_vzfu.zip)** · [Slovak guide](downloads/navod.txt)
+**[Download the MÚSES a VZFU 0.3.1 plugin for QGIS (ZIP)](downloads/muses_vzfu.zip)** · [Slovak guide](downloads/navod.txt)
 
 1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select the downloaded ZIP without extracting it.
 2. Open **Plugins → MÚSES a VZFU**, choose **Nové územie…**, enter the site details and choose an output folder. The plugin creates the YAML configuration.
@@ -237,7 +237,7 @@ With the earlier processing steps complete, run `run_en.bat --site my_area --fro
 - RÚSES element codes, names and connections must be entered in `sites/*.yaml` from the district RÚSES text and maps. Automatic classification as a regional or supraregional element does not establish agreement with RÚSES.
 - Windbreak locations are preliminary. Verify the direction against the local wind rose, adapt width, spacing and species to site conditions and expected tree height, and check access, existing vegetation and easements in the field. The reported area measures the planting footprint. The extent of wind protection is not modelled.
 - Potential natural vegetation is derived from IG regions, elevation and streams. Units must be checked against the Geobotanical Map (Michalko et al.).
-- Historical land use reconstruction is semi-automatic. Meadow symbols are only partly recognised, and vineyard symbols are not recognised, so vineyards may be classified as arable land. The same error occurs where Third Military Survey sheets depict forest without circular symbols; in Modra this affects the mountain forest. Review `data/raw/img/hist_kontrola.png` and correct the `hist_vyuzitie` layer as needed.
+- B_UM-7 interprets symbols on the original III. VM mosaic. Dense hatching can obscure all signs. Purple polygons mark unknown use. Arable land is a residual estimate on readable sheets, and meadows or vineyards can be missed. A blank change column indicates that whole-site comparison is unsupported. [How to verify the scan and preserve corrections](docs/history-review.md).
 - Protected areas are taken from OSM. Boundaries and categories require verification against ŠOP SR data and enviroportal.sk.
 - The municipal spatial plan, utility networks including gas and water supply, and forest management plan (LHP) data are added separately; they are outside automatic processing.
 - BPEJ soil quality groups are read from a VÚPOP attribute. Classification must be checked against the annex to Slovak Government Regulation No. 58/2013 Z. z.

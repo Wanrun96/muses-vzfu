@@ -3,7 +3,7 @@
 
 ## Doplnok pre QGIS
 
-**[Stiahnuť doplnok MÚSES a VZFU 0.3.0 pre QGIS (ZIP)](https://github.com/Wanrun96/muses-vzfu/raw/refs/heads/main/downloads/muses_vzfu.zip)** · [Návod](downloads/navod.txt)
+**[Stiahnuť doplnok MÚSES a VZFU 0.3.1 pre QGIS (ZIP)](downloads/muses_vzfu.zip)** · [Návod](downloads/navod.txt)
 
 1. V QGIS otvorte **Doplnky → Spravovať a inštalovať doplnky → Inštalovať zo ZIP** a vyberte stiahnutý súbor bez rozbalenia.
 2. V menu **Doplnky → MÚSES a VZFU** vyberte **Nové územie…**, zadajte údaje a zvoľte priečinok výsledkov. Súbor YAML vytvorí doplnok.
@@ -229,7 +229,7 @@ Ak sú vstupné vrstvy už pripravené, spusti `run.bat --site nazov_uzemia --fr
 - Kódy, názvy a väzby prvkov RÚSES sa dopĺňajú podľa textovej a mapovej časti RÚSES okresu do `sites/*.yaml`. Automatické označenie prvku ako regionálneho alebo nadregionálneho nepotvrdzuje jeho zhodu s RÚSES.
 - Návrh vetrolamov je orientačný. Smer vetra over podľa miestnej veternej ružice. Šírku, rozstup a druhovú skladbu uprav podľa stanovišťa a očakávanej výšky porastu. V teréne over prístup na pozemky, existujúce porasty a ochranné pásma. Výmera výsadby nevyjadruje výmeru pôdy chránenej pred vetrom.
 - PPV sa odvodzuje podľa IG rajónov, nadmorskej výšky a vodných tokov. Vymedzenie jednotiek treba porovnať s Geobotanickou mapou (Michalko a kol.).
-- Rekonštrukcia historického využitia je poloautomatická. Lúky sa rozpoznávajú len čiastočne a značky viníc sa nerozpoznávajú, preto môžu byť vinice zaradené do ornej pôdy. Na listoch III. vojenského mapovania s lesom bez kruhových značiek vzniká rovnaká chyba; v ukážke Modry sa týka horskej časti lesa. Výsledok sa kontroluje na `data/raw/img/hist_kontrola.png` a podľa potreby sa opraví vrstva `hist_vyuzitie`.
+- B_UM-7 vychádza zo značiek na snímke III. vojenského mapovania. Husté šrafy môžu zakryť všetky značky. Fialová označuje neurčené využitie. Orná pôda je na čitateľných listoch odhad zo zvyšnej plochy, v ktorej môžu zostať aj lúky alebo vinice. Pri neúplnom pokrytí sa zmeny výmer za celý obvod neuvádzajú. [Kontrola a uchovanie ručných opráv](docs/history-review.md).
 - Chránené územia sa preberajú z OSM. Ich rozsah a kategórie vyžadujú overenie podľa údajov ŠOP SR a na enviroportal.sk.
 - Územný plán, inžinierske siete vrátane plynovodu a vodovodu a údaje lesného hospodárskeho plánu (LHP) nie sú súčasťou automatického spracovania a dopĺňajú sa samostatne.
 - Skupiny kvality BPEJ sa preberajú z atribútu VÚPOP. Ich zaradenie treba overiť podľa prílohy nariadenia vlády SR č. 58/2013 Z. z.
